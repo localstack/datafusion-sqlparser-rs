@@ -1089,6 +1089,7 @@ impl Spanned for AlterColumnOperation {
                     .map(|c| c.span())
                     .chain(using.iter().map(|u| u.span())),
             ),
+            AlterColumnOperation::Comment { .. } => Span::empty(),
             AlterColumnOperation::AddGenerated { .. } => Span::empty(),
             AlterColumnOperation::DropExpression { .. } => Span::empty(),
             AlterColumnOperation::SetStorage { .. } => Span::empty(),
