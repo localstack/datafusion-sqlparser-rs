@@ -4745,26 +4745,9 @@ impl<'a> Parser<'a> {
                     } else if self.parse_keyword(Keyword::BETWEEN) {
                         self.parse_between(expr, negated)
                     } else if let Some(kind) = self.parse_like_kind() {
-                        Ok(Expr::Like {
-                            negated,
-                            any: kind == LikeKind::Like && self.parse_keyword(Keyword::ANY),
-                            kind,
-                            expr: Box::new(expr),
-                            pattern: Box::new(
-                                self.parse_subexpr(self.dialect.prec_value(Precedence::Like))?,
-                            ),
-                            escape_char: self.parse_escape_char()?,
-                        })
+                        self.parse_like_expr(negated, kind, false, expr)
                     } else if self.parse_keyword(Keyword::ILIKE) {
-                        Ok(Expr::ILike {
-                            negated,
-                            any: self.parse_keyword(Keyword::ANY),
-                            expr: Box::new(expr),
-                            pattern: Box::new(
-                                self.parse_subexpr(self.dialect.prec_value(Precedence::Like))?,
-                            ),
-                            escape_char: self.parse_escape_char()?,
-                        })
+                        self.parse_like_expr(negated, LikeKind::Like, true, expr)
                     } else if self.parse_keywords(&[Keyword::SIMILAR, Keyword::TO]) {
                         Ok(Expr::SimilarTo {
                             negated,
@@ -4855,6 +4838,56 @@ impl<'a> Parser<'a> {
             Some(LikeKind::Like4)
         } else {
             None
+        }
+    }
+
+    /// Parse the tail of a `LIKE` / `ILIKE` predicate after the operator has
+    /// been consumed. Handles Snowflake's `{ANY|ALL} (<p1>, ..., <pN>)`
+    /// multi-pattern list form as well as the ordinary single-pattern form.
+    fn parse_like_expr(
+        &mut self,
+        negated: bool,
+        kind: LikeKind,
+        ilike: bool,
+        expr: Expr,
+    ) -> Result<Expr, ParserError> {
+        let quantifier = self.parse_one_of_keywords(&[Keyword::ANY, Keyword::ALL]);
+        if let Some(kw) = quantifier {
+            if self.consume_token(&Token::LParen) {
+                let patterns = self.parse_comma_separated0(Parser::parse_expr, Token::RParen)?;
+                self.expect_token(&Token::RParen)?;
+                return Ok(Expr::LikeAnyAll {
+                    negated,
+                    ilike,
+                    all: kw == Keyword::ALL,
+                    expr: Box::new(expr),
+                    patterns,
+                    escape_char: self.parse_escape_char()?,
+                });
+            }
+            // `ANY` without a parenthesized list falls back to the legacy
+            // single-pattern form (`ALL` has no single-pattern meaning here).
+        }
+        let any = quantifier == Some(Keyword::ANY);
+        let pattern = Box::new(self.parse_subexpr(self.dialect.prec_value(Precedence::Like))?);
+        let escape_char = self.parse_escape_char()?;
+        if ilike {
+            Ok(Expr::ILike {
+                negated,
+                any,
+                expr: Box::new(expr),
+                pattern,
+                escape_char,
+            })
+        } else {
+            Ok(Expr::Like {
+                negated,
+                any,
+                kind,
+                expr: Box::new(expr),
+                pattern,
+                escape_char,
+            })
         }
     }
 
@@ -13330,7 +13363,9 @@ impl<'a> Parser<'a> {
             _ => {
                 self.index = index;
                 self.expected_ref(
-"one of VIEW or MATERIALIZED VIEW or TYPE or COLLATION or DATABASE or TABLE or INDEX or FUNCTION or AGGREGATE or ROLE or POLICY or TRIGGER or CONNECTOR or ICEBERG or FOREIGN TABLE or SCHEMA or USER or OPERATOR or EXTENSION or WAREHOUSE or TASK or ACCOUNT or TEXT SEARCH or STREAM or SEQUENCE or PIPE"                )
+                    "one of VIEW or MATERIALIZED VIEW or TYPE or COLLATION or DATABASE or TABLE or INDEX or FUNCTION or AGGREGATE or ROLE or POLICY or TRIGGER or CONNECTOR or ICEBERG or FOREIGN TABLE or SCHEMA or USER or OPERATOR or EXTENSION or WAREHOUSE or TASK or ACCOUNT or TEXT SEARCH or STREAM or SEQUENCE or PIPE",
+                    self.peek_token_ref(),
+                )
             }
         }
     }
