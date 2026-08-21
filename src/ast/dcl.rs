@@ -212,6 +212,13 @@ pub enum AlterRoleOperation {
         /// Optional database scope for the reset.
         in_database: Option<ObjectName>,
     },
+    /// Snowflake: `SET COMMENT = '<text>'`
+    SetComment {
+        /// The comment text.
+        comment: String,
+    },
+    /// Snowflake: `UNSET COMMENT`
+    UnsetComment,
 }
 
 impl fmt::Display for AlterRoleOperation {
@@ -247,6 +254,10 @@ impl fmt::Display for AlterRoleOperation {
                 }
                 write!(f, "{config_name}")
             }
+            AlterRoleOperation::SetComment { comment } => {
+                write!(f, "SET COMMENT = '{}'", comment.replace('\'', "''"))
+            }
+            AlterRoleOperation::UnsetComment => write!(f, "UNSET COMMENT"),
         }
     }
 }
