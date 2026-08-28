@@ -1299,6 +1299,9 @@ impl<'a> Parser<'a> {
         let mut parent_name = None;
 
         let (object_type, object_name) = match token.token {
+            Token::Word(w) if w.keyword == Keyword::ALERT => {
+                (CommentObject::Alert, self.parse_object_name(false)?)
+            }
             Token::Word(w) if w.keyword == Keyword::COLLATION => {
                 (CommentObject::Collation, self.parse_object_name(false)?)
             }
