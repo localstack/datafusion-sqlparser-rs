@@ -94,6 +94,7 @@ pub use self::ddl::{
     OperatorFamilyItem, OperatorOption, OperatorPurpose, Owner, Partition, PartitionBoundValue,
     AlterMaskingPolicyOperation, AlterNetworkRuleOperation, AlterProcedure,
     AlterProcedureOperation, AlterSnowflakeSecretOperation, AlterTagOperation,
+    ExternalFunctionCompression, ExternalFunctionHeader, ExternalFunctionParams,
     ExternalTablePartitionColumn, ProcedureExecuteAs, ProcedureParam, ReferentialAction,
     RenameTableNameKind, ReplicaIdentity, SqliteTableOption, SqliteTableOptions, TagsColumnOption,
     TextSearchObjectType, TriggerObjectKind, Truncate, UserDefinedTypeCompositeAttributeDef,
