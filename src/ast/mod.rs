@@ -107,12 +107,12 @@ pub use self::ddl::{
     AlterNetworkRuleOperation, AlterSnowflakeSecretOperation, CreateSemanticView,
     ExternalTablePartitionColumn, ProcedureExecuteAs, ProcedureParam, ReferentialAction,
     RenameTableNameKind, ReplicaIdentity, SemanticViewClause, SemanticViewColumnAccess,
-    SemanticViewExpr, SemanticViewRelationship, SemanticViewTable, SqliteTableOption,
-    SqliteTableOptions, TagsColumnOption, TextSearchObjectType, TriggerObjectKind, Truncate,
-    UserDefinedTypeCompositeAttributeDef, UserDefinedTypeInternalLength,
-    UserDefinedTypeRangeOption, UserDefinedTypeRepresentation, UserDefinedTypeSqlDefinitionOption,
-    UserDefinedTypeStorage, UserMappingUser, ViewCheckOption, ViewColumnDef,
-    VirtualTableModuleArgument, WithData, XmlOption,
+    SemanticViewCortexSearch, SemanticViewExpr, SemanticViewRelationship, SemanticViewTable,
+    SqliteTableOption, SqliteTableOptions, TagsColumnOption, TextSearchObjectType,
+    TriggerObjectKind, Truncate, UserDefinedTypeCompositeAttributeDef,
+    UserDefinedTypeInternalLength, UserDefinedTypeRangeOption, UserDefinedTypeRepresentation,
+    UserDefinedTypeSqlDefinitionOption, UserDefinedTypeStorage, UserMappingUser, ViewCheckOption,
+    ViewColumnDef, VirtualTableModuleArgument, WithData, XmlOption,
 };
 pub use self::dml::{
     Delete, Insert, InsertOverriding, Merge, MergeAction, MergeClause, MergeClauseKind,
