@@ -103,6 +103,7 @@ pub use self::ddl::{
     AlterAuthenticationPolicyOperation,
     AlterBackupPolicyOperation,
     AlterSemanticViewOperation,
+    ConstraintTarget,
     ExternalFunctionCompression, ExternalFunctionHeader, ExternalFunctionParams,
     AlterNetworkRuleOperation, AlterSnowflakeSecretOperation, CreateSemanticView,
     ExternalTablePartitionColumn, ProcedureExecuteAs, ProcedureParam, ReferentialAction,
