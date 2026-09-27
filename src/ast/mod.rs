@@ -109,12 +109,12 @@ pub use self::ddl::{
     ExternalTablePartitionColumn, ProcedureExecuteAs, ProcedureParam, ReferentialAction,
     RenameTableNameKind, ReplicaIdentity, SemanticViewClause, SemanticViewColumnAccess,
     SemanticViewCortexSearch, SemanticViewDistinctRange, SemanticViewExpr,
-    SemanticViewRelationship, SemanticViewTable, SqliteTableOption, SqliteTableOptions,
-    TagsColumnOption, TextSearchObjectType, TriggerObjectKind, Truncate,
-    UserDefinedTypeCompositeAttributeDef, UserDefinedTypeInternalLength,
-    UserDefinedTypeRangeOption, UserDefinedTypeRepresentation, UserDefinedTypeSqlDefinitionOption,
-    UserDefinedTypeStorage, UserMappingUser, ViewCheckOption, ViewColumnDef,
-    VirtualTableModuleArgument, WithData, XmlOption,
+    SemanticViewNonAdditiveDimension, SemanticViewRelationship, SemanticViewTable,
+    SqliteTableOption, SqliteTableOptions, TagsColumnOption, TextSearchObjectType,
+    TriggerObjectKind, Truncate, UserDefinedTypeCompositeAttributeDef,
+    UserDefinedTypeInternalLength, UserDefinedTypeRangeOption, UserDefinedTypeRepresentation,
+    UserDefinedTypeSqlDefinitionOption, UserDefinedTypeStorage, UserMappingUser, ViewCheckOption,
+    ViewColumnDef, VirtualTableModuleArgument, WithData, XmlOption,
 };
 pub use self::dml::{
     Delete, Insert, InsertOverriding, Merge, MergeAction, MergeClause, MergeClauseKind,
