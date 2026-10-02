@@ -58,63 +58,53 @@ pub use self::data_type::{
     ExactNumberInfo, IntervalFields, MapBracketKind, StructBracketKind, TimezoneInfo, TypeModifier,
 };
 pub use self::dcl::{
-    AlterDefaultPrivileges, AlterDefaultPrivilegesOperation, AlterRoleOperation, CreateRole,
-    DefaultPrivilegesObjectType, DefaultPrivilegesOption, Grant, GrantRole, ResetConfig, Revoke,
-    RevokeRole, RoleGrantOption, RoleGrantOptionValue, RoleKeyword, RoleOption, SecondaryRoles,
-    AlterDatabaseRoleOperation, SetConfigValue, Use,
+    AlterDatabaseRoleOperation, AlterDefaultPrivileges, AlterDefaultPrivilegesOperation,
+    AlterRoleOperation, CreateRole, DefaultPrivilegesObjectType, DefaultPrivilegesOption, Grant,
+    GrantRole, ResetConfig, Revoke, RevokeRole, RoleGrantOption, RoleGrantOptionValue, RoleKeyword,
+    RoleOption, SecondaryRoles, SetConfigValue, Use,
 };
 pub use self::ddl::{
-    AggregateArgs, AggregateModifyKind, AggregateSignature, Alignment, AlterCollation,
+    AggregateArgs, AggregateModifyKind, AggregateSignature, Alignment,
+    AlterAuthenticationPolicyOperation, AlterBackupPolicyOperation, AlterCollation,
     AlterCollationOperation, AlterColumnOperation, AlterConnectorOwner, AlterDatabase,
     AlterDatabaseOperation, AlterDatabaseOption, AlterDatabaseOptionName, AlterExtension,
     AlterExtensionMember, AlterExtensionOperation, AlterFunction, AlterFunctionAction,
     AlterFunctionOperation, AlterFunctionSignature, AlterGenericOption, AlterIndexOperation,
-    AlterOperator, AlterOperatorClass, AlterOperatorClassOperation, AlterOperatorFamily,
-    AlterOperatorFamilyOperation, AlterOperatorOperation, AlterPolicy, AlterPolicyOperation,
-    AlterSchema, AlterSchemaOperation, AlterTable, AlterTableAlgorithm, AlterTableLock,
-    AlterTableOperation, AlterTableType, AlterTextSearch, AlterTextSearchOperation,
-    AlterTextSearchOption, AlterTrigger, AlterTriggerOperation, AlterType, AlterTypeAddValue,
-    AlterTypeAddValuePosition, AlterTypeOperation, AlterTypeRename, AlterTypeRenameValue,
-    AlterView, AlterViewOperation, ClusteredBy, ColumnDef, ColumnOption, ColumnOptionDef,
-    AlterMaskingPolicyOperation, AlterNetworkRuleOperation, AlterProcedure,
-    AlterProcedureOperation, AlterTagOperation, ColumnOptions, ColumnPolicy, ColumnPolicyProperty,
-    ConfigurationSet, ConstraintCharacteristics, CreateAggregate, CreateAggregateArgs,
+    AlterMaskingPolicyOperation, AlterNetworkRuleOperation, AlterOperator, AlterOperatorClass,
+    AlterOperatorClassOperation, AlterOperatorFamily, AlterOperatorFamilyOperation,
+    AlterOperatorOperation, AlterPasswordPolicyOperation, AlterPolicy, AlterPolicyOperation,
+    AlterProcedure, AlterProcedureOperation, AlterRowAccessPolicyOperation, AlterSchema,
+    AlterSchemaOperation, AlterSemanticViewOperation, AlterSessionPolicyOperation,
+    AlterSnowflakeSecretOperation, AlterTable, AlterTableAlgorithm, AlterTableLock,
+    AlterTableOperation, AlterTableType, AlterTagOperation, AlterTextSearch,
+    AlterTextSearchOperation, AlterTextSearchOption, AlterTrigger, AlterTriggerOperation,
+    AlterType, AlterTypeAddValue, AlterTypeAddValuePosition, AlterTypeOperation, AlterTypeRename,
+    AlterTypeRenameValue, AlterView, AlterViewOperation, ClusteredBy, ColumnDef, ColumnOption,
+    ColumnOptionDef, ColumnOptions, ColumnPolicy, ColumnPolicyProperty, ConfigurationSet,
+    ConstraintCharacteristics, ConstraintTarget, CreateAggregate, CreateAggregateArgs,
     CreateAggregateOption, CreateCollation, CreateCollationDefinition, CreateConnector,
     CreateDomain, CreateExtension, CreateForeignDataWrapper, CreateForeignTable, CreateFunction,
     CreateIndex, CreateOperator, CreateOperatorClass, CreateOperatorFamily, CreatePolicy,
     CreatePolicyCommand, CreatePolicyType, CreateRule, CreateRuleAction, CreateRuleDoKind,
-    CreateRuleEvent, CreateTable, CreateTextSearch, CreateTrigger, CreateUserMapping, CreateView,
-    Deduplicate, DeferrableInitial, DetachPartitionMode, DistStyle, DropBehavior, DropExtension,
-    DropFunction, DropOperator, DropOperatorClass, DropOperatorFamily, DropOperatorSignature,
-    DropPolicy, DropRule, DropTrigger, ExternalTablePartitionColumn, ForValues,
+    CreateRuleEvent, CreateSemanticView, CreateTable, CreateTextSearch, CreateTrigger,
+    CreateUserMapping, CreateView, Deduplicate, DeferrableInitial, DetachPartitionMode, DistStyle,
+    DropBehavior, DropExtension, DropFunction, DropOperator, DropOperatorClass, DropOperatorFamily,
+    DropOperatorSignature, DropPolicy, DropRule, DropTrigger, ExternalFunctionCompression,
+    ExternalFunctionHeader, ExternalFunctionParams, ExternalTablePartitionColumn, ForValues,
     ForeignDataWrapperRoutineClause, FunctionReturnType, GeneratedAs, GeneratedExpressionMode,
     IdentityParameters, IdentityProperty, IdentityPropertyFormatKind, IdentityPropertyKind,
     IdentityPropertyOrder, IndexColumn, IndexOption, IndexType, KeyOrIndexDisplay, Msck,
     NullsDistinctOption, OperatorArgTypes, OperatorClassItem, OperatorFamilyDropItem,
     OperatorFamilyItem, OperatorOption, OperatorPurpose, Owner, Partition, PartitionBoundValue,
-    AlterMaskingPolicyOperation, AlterNetworkRuleOperation, AlterPasswordPolicyOperation,
-    AlterProcedure, AlterProcedureOperation, AlterSnowflakeSecretOperation, AlterTagOperation,
-    ProcedureParam, ReferentialAction, RenameTableNameKind, ReplicaIdentity, SqliteTableOption,
-    SqliteTableOptions, TagsColumnOption, TextSearchObjectType, TriggerObjectKind, Truncate,
+    ProcedureExecuteAs, ProcedureParam, ReferentialAction, RenameTableNameKind, ReplicaIdentity,
+    SemanticViewClause, SemanticViewColumnAccess, SemanticViewCortexSearch,
+    SemanticViewDistinctRange, SemanticViewExpr, SemanticViewNonAdditiveDimension,
+    SemanticViewRelationship, SemanticViewTable, SqliteTableOption, SqliteTableOptions,
+    TagsColumnOption, TextSearchObjectType, TriggerObjectKind, Truncate,
     UserDefinedTypeCompositeAttributeDef, UserDefinedTypeInternalLength,
     UserDefinedTypeRangeOption, UserDefinedTypeRepresentation, UserDefinedTypeSqlDefinitionOption,
-    UserDefinedTypeStorage, UserMappingUser, ViewColumnDef, VirtualTableModuleArgument, WithData,
-    AlterSessionPolicyOperation,
-    AlterAuthenticationPolicyOperation,
-    AlterBackupPolicyOperation,
-    AlterSemanticViewOperation,
-    ConstraintTarget,
-    ExternalFunctionCompression, ExternalFunctionHeader, ExternalFunctionParams,
-    AlterNetworkRuleOperation, AlterSnowflakeSecretOperation, CreateSemanticView,
-    ExternalTablePartitionColumn, ProcedureExecuteAs, ProcedureParam, ReferentialAction,
-    RenameTableNameKind, ReplicaIdentity, SemanticViewClause, SemanticViewColumnAccess,
-    SemanticViewCortexSearch, SemanticViewDistinctRange, SemanticViewExpr,
-    SemanticViewNonAdditiveDimension, SemanticViewRelationship, SemanticViewTable,
-    SqliteTableOption, SqliteTableOptions, TagsColumnOption, TextSearchObjectType,
-    TriggerObjectKind, Truncate, UserDefinedTypeCompositeAttributeDef,
-    UserDefinedTypeInternalLength, UserDefinedTypeRangeOption, UserDefinedTypeRepresentation,
-    UserDefinedTypeSqlDefinitionOption, UserDefinedTypeStorage, UserMappingUser, ViewCheckOption,
-    ViewColumnDef, VirtualTableModuleArgument, WithData, XmlOption,
+    UserDefinedTypeStorage, UserMappingUser, ViewCheckOption, ViewColumnDef,
+    VirtualTableModuleArgument, WithData, XmlOption,
 };
 pub use self::dml::{
     Delete, Insert, InsertOverriding, Merge, MergeAction, MergeClause, MergeClauseKind,
@@ -133,19 +123,17 @@ pub use self::query::{
     MatchRecognizeSymbol, Measure, NamedWindowDefinition, NamedWindowExpr, NonBlock, Offset,
     OffsetRows, OpenJsonTableColumn, OrderBy, OrderByExpr, OrderByKind, OrderByOptions,
     OrderBySort, PipeOperator, PivotValueSource, ProjectionSelect, Query, RenameSelectItem,
-    RepetitionQuantifier, ReplaceSelectElement, ReplaceSelectItem, RowsPerMatch, Select,
-    RunningFinal,
-    Resample, ResampleMetadataColumn, ResampleMetadataColumnKind,
+    RepetitionQuantifier, ReplaceSelectElement, ReplaceSelectItem, Resample,
+    ResampleMetadataColumn, ResampleMetadataColumnKind, RowsPerMatch, RunningFinal, Select,
     SelectFlavor, SelectInto, SelectItem, SelectItemQualifiedWildcardKind, SelectModifiers,
-    SetExpr, SetOperator, SetQuantifier, Setting, SymbolDefinition, Table, TableAlias,
-    TableAliasColumnDef, TableFactor, TableFunctionArgs, TableIndexDirective,
+    SemanticViewQueryClause, SetExpr, SetOperator, SetQuantifier, Setting, SymbolDefinition, Table,
+    TableAlias, TableAliasColumnDef, TableFactor, TableFunctionArgs, TableIndexDirective,
     TableIndexHintForClause, TableIndexHintType, TableIndexHints, TableIndexType, TableInheritance,
     TableSample, TableSampleBucket, TableSampleKind, TableSampleMethod, TableSampleModifier,
     TableSampleQuantity, TableSampleSeed, TableSampleSeedModifier, TableSampleUnit, TableVersion,
     TableWithJoins, Top, TopQuantity, UpdateTableFromKind, ValueTableMode, Values,
     WildcardAdditionalOptions, With, WithFill, XmlNamespaceDefinition, XmlPassingArgument,
     XmlPassingClause, XmlTableColumn, XmlTableColumnOption,
-    SemanticViewQueryClause,
 };
 
 pub use self::trigger::{
@@ -154,8 +142,8 @@ pub use self::trigger::{
 };
 
 pub use self::value::{
-    escape_double_quote_string, escape_quoted_string, DateTimeField, DollarQuotedString,
-    NormalizationForm, QuoteDelimitedString, TrimWhereField, Value, ValueWithSpan,
+    DateTimeField, DollarQuotedString, NormalizationForm, QuoteDelimitedString, TrimWhereField,
+    Value, ValueWithSpan, escape_double_quote_string, escape_quoted_string,
 };
 
 use crate::ast::helpers::key_value_options::KeyValueOptions;
@@ -6047,6 +6035,8 @@ pub enum Statement {
     CreateRowAccessPolicy {
         /// `OR REPLACE` flag.
         or_replace: bool,
+        /// `OR ALTER` flag.
+        or_alter: bool,
         /// `IF NOT EXISTS` flag.
         if_not_exists: bool,
         /// Policy name.
@@ -6066,8 +6056,8 @@ pub enum Statement {
         if_exists: bool,
         /// Policy name.
         name: ObjectName,
-        /// New policy name.
-        new_name: ObjectName,
+        /// The policy operation.
+        operation: AlterRowAccessPolicyOperation,
     },
     /// ```sql
     /// DROP ROW ACCESS POLICY [IF EXISTS] <name>
@@ -9802,6 +9792,7 @@ impl fmt::Display for Statement {
             }
             Statement::CreateRowAccessPolicy {
                 or_replace,
+                or_alter,
                 if_not_exists,
                 name,
                 args,
@@ -9811,7 +9802,7 @@ impl fmt::Display for Statement {
                 write!(
                     f,
                     "CREATE {or_replace}ROW ACCESS POLICY {if_not_exists}{name} AS ({args}) RETURNS {return_type} -> {policy_expr}",
-                    or_replace = if *or_replace { "OR REPLACE " } else { "" },
+                    or_replace = if *or_replace { "OR REPLACE " } else if *or_alter { "OR ALTER " } else { "" },
                     if_not_exists = if *if_not_exists { "IF NOT EXISTS " } else { "" },
                     args = display_comma_separated(args),
                 )
@@ -9819,11 +9810,11 @@ impl fmt::Display for Statement {
             Statement::AlterRowAccessPolicy {
                 if_exists,
                 name,
-                new_name,
+                operation,
             } => {
                 write!(
                     f,
-                    "ALTER ROW ACCESS POLICY {if_exists}{name} RENAME TO {new_name}",
+                    "ALTER ROW ACCESS POLICY {if_exists}{name} {operation}",
                     if_exists = if *if_exists { "IF EXISTS " } else { "" },
                 )
             }
