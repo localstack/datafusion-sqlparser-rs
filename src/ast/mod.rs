@@ -65,46 +65,46 @@ pub use self::dcl::{
 };
 pub use self::ddl::{
     AggregateArgs, AggregateModifyKind, AggregateSignature, Alignment,
-    AlterAuthenticationPolicyOperation, AlterBackupPolicyOperation, AlterCollation,
-    AlterCollationOperation, AlterColumnOperation, AlterConnectorOwner, AlterDatabase,
-    AlterDatabaseOperation, AlterDatabaseOption, AlterDatabaseOptionName, AlterExtension,
-    AlterExtensionMember, AlterExtensionOperation, AlterFunction, AlterFunctionAction,
-    AlterFunctionOperation, AlterFunctionSignature, AlterGenericOption, AlterIndexOperation,
-    AlterMaskingPolicyOperation, AlterNetworkRuleOperation, AlterOperator, AlterOperatorClass,
-    AlterOperatorClassOperation, AlterOperatorFamily, AlterOperatorFamilyOperation,
-    AlterOperatorOperation, AlterPasswordPolicyOperation, AlterPolicy, AlterPolicyOperation,
-    AlterProcedure, AlterProcedureOperation, AlterRowAccessPolicyOperation, AlterSchema,
-    AlterSchemaOperation, AlterSemanticViewOperation, AlterSessionPolicyOperation,
-    AlterSnowflakeSecretOperation, AlterTable, AlterTableAlgorithm, AlterTableLock,
-    AlterTableOperation, AlterTableType, AlterTagOperation, AlterTextSearch,
+    AlterAuthenticationPolicyOperation, AlterBackupPolicyOperation, AlterBackupSetOperation,
+    AlterCollation, AlterCollationOperation, AlterColumnOperation, AlterConnectorOwner,
+    AlterDatabase, AlterDatabaseOperation, AlterDatabaseOption, AlterDatabaseOptionName,
+    AlterExtension, AlterExtensionMember, AlterExtensionOperation, AlterFunction,
+    AlterFunctionAction, AlterFunctionOperation, AlterFunctionSignature, AlterGenericOption,
+    AlterIndexOperation, AlterMaskingPolicyOperation, AlterNetworkRuleOperation, AlterOperator,
+    AlterOperatorClass, AlterOperatorClassOperation, AlterOperatorFamily,
+    AlterOperatorFamilyOperation, AlterOperatorOperation, AlterPasswordPolicyOperation,
+    AlterPolicy, AlterPolicyOperation, AlterProcedure, AlterProcedureOperation,
+    AlterRowAccessPolicyOperation, AlterSchema, AlterSchemaOperation, AlterSemanticViewOperation,
+    AlterSessionPolicyOperation, AlterSnowflakeSecretOperation, AlterTable, AlterTableAlgorithm,
+    AlterTableLock, AlterTableOperation, AlterTableType, AlterTagOperation, AlterTextSearch,
     AlterTextSearchOperation, AlterTextSearchOption, AlterTrigger, AlterTriggerOperation,
     AlterType, AlterTypeAddValue, AlterTypeAddValuePosition, AlterTypeOperation, AlterTypeRename,
-    AlterTypeRenameValue, AlterView, AlterViewOperation, ClusteredBy, ColumnDef, ColumnOption,
-    ColumnOptionDef, ColumnOptions, ColumnPolicy, ColumnPolicyProperty, ConfigurationSet,
-    ConstraintCharacteristics, ConstraintTarget, CreateAggregate, CreateAggregateArgs,
-    CreateAggregateOption, CreateCollation, CreateCollationDefinition, CreateConnector,
-    CreateDomain, CreateExtension, CreateForeignDataWrapper, CreateForeignTable, CreateFunction,
-    CreateIndex, CreateOperator, CreateOperatorClass, CreateOperatorFamily, CreatePolicy,
-    CreatePolicyCommand, CreatePolicyType, CreateRule, CreateRuleAction, CreateRuleDoKind,
-    CreateRuleEvent, CreateSemanticView, CreateTable, CreateTextSearch, CreateTrigger,
-    CreateUserMapping, CreateView, Deduplicate, DeferrableInitial, DetachPartitionMode, DistStyle,
-    DropBehavior, DropExtension, DropFunction, DropOperator, DropOperatorClass, DropOperatorFamily,
-    DropOperatorSignature, DropPolicy, DropRule, DropTrigger, ExternalFunctionCompression,
-    ExternalFunctionHeader, ExternalFunctionParams, ExternalTablePartitionColumn, ForValues,
-    ForeignDataWrapperRoutineClause, FunctionReturnType, GeneratedAs, GeneratedExpressionMode,
-    IdentityParameters, IdentityProperty, IdentityPropertyFormatKind, IdentityPropertyKind,
-    IdentityPropertyOrder, IndexColumn, IndexOption, IndexType, KeyOrIndexDisplay, Msck,
-    NullsDistinctOption, OperatorArgTypes, OperatorClassItem, OperatorFamilyDropItem,
-    OperatorFamilyItem, OperatorOption, OperatorPurpose, Owner, Partition, PartitionBoundValue,
-    ProcedureExecuteAs, ProcedureParam, ReferentialAction, RenameTableNameKind, ReplicaIdentity,
-    SemanticViewClause, SemanticViewColumnAccess, SemanticViewCortexSearch,
-    SemanticViewDistinctRange, SemanticViewExpr, SemanticViewNonAdditiveDimension,
-    SemanticViewRelationship, SemanticViewTable, SqliteTableOption, SqliteTableOptions,
-    TagsColumnOption, TextSearchObjectType, TriggerObjectKind, Truncate,
-    UserDefinedTypeCompositeAttributeDef, UserDefinedTypeInternalLength,
-    UserDefinedTypeRangeOption, UserDefinedTypeRepresentation, UserDefinedTypeSqlDefinitionOption,
-    UserDefinedTypeStorage, UserMappingUser, ViewCheckOption, ViewColumnDef,
-    VirtualTableModuleArgument, WithData, XmlOption,
+    AlterTypeRenameValue, AlterView, AlterViewOperation, BackupSetTargetKind, ClusteredBy,
+    ColumnDef, ColumnOption, ColumnOptionDef, ColumnOptions, ColumnPolicy, ColumnPolicyProperty,
+    ConfigurationSet, ConstraintCharacteristics, ConstraintTarget, CreateAggregate,
+    CreateAggregateArgs, CreateAggregateOption, CreateCollation, CreateCollationDefinition,
+    CreateConnector, CreateDomain, CreateExtension, CreateForeignDataWrapper, CreateForeignTable,
+    CreateFunction, CreateIndex, CreateOperator, CreateOperatorClass, CreateOperatorFamily,
+    CreatePolicy, CreatePolicyCommand, CreatePolicyType, CreateRule, CreateRuleAction,
+    CreateRuleDoKind, CreateRuleEvent, CreateSemanticView, CreateTable, CreateTextSearch,
+    CreateTrigger, CreateUserMapping, CreateView, Deduplicate, DeferrableInitial,
+    DetachPartitionMode, DistStyle, DropBehavior, DropExtension, DropFunction, DropOperator,
+    DropOperatorClass, DropOperatorFamily, DropOperatorSignature, DropPolicy, DropRule,
+    DropTrigger, ExternalFunctionCompression, ExternalFunctionHeader, ExternalFunctionParams,
+    ExternalTablePartitionColumn, ForValues, ForeignDataWrapperRoutineClause, FunctionReturnType,
+    GeneratedAs, GeneratedExpressionMode, IdentityParameters, IdentityProperty,
+    IdentityPropertyFormatKind, IdentityPropertyKind, IdentityPropertyOrder, IndexColumn,
+    IndexOption, IndexType, KeyOrIndexDisplay, Msck, NullsDistinctOption, OperatorArgTypes,
+    OperatorClassItem, OperatorFamilyDropItem, OperatorFamilyItem, OperatorOption, OperatorPurpose,
+    Owner, Partition, PartitionBoundValue, ProcedureExecuteAs, ProcedureParam, ReferentialAction,
+    RenameTableNameKind, ReplicaIdentity, SemanticViewClause, SemanticViewColumnAccess,
+    SemanticViewCortexSearch, SemanticViewDistinctRange, SemanticViewExpr,
+    SemanticViewNonAdditiveDimension, SemanticViewRelationship, SemanticViewTable,
+    SqliteTableOption, SqliteTableOptions, TagsColumnOption, TextSearchObjectType,
+    TriggerObjectKind, Truncate, UserDefinedTypeCompositeAttributeDef,
+    UserDefinedTypeInternalLength, UserDefinedTypeRangeOption, UserDefinedTypeRepresentation,
+    UserDefinedTypeSqlDefinitionOption, UserDefinedTypeStorage, UserMappingUser, ViewCheckOption,
+    ViewColumnDef, VirtualTableModuleArgument, WithData, XmlOption,
 };
 pub use self::dml::{
     Delete, Insert, InsertOverriding, Merge, MergeAction, MergeClause, MergeClauseKind,
@@ -6377,6 +6377,65 @@ pub enum Statement {
         show_options: ShowStatementOptions,
     },
     /// ```sql
+    /// CREATE [ OR REPLACE | OR ALTER ] BACKUP SET [ IF NOT EXISTS ] <name>
+    ///   FOR { [ DYNAMIC ] TABLE <t> | SCHEMA <s> | DATABASE <d> }
+    ///   [ WITH BACKUP POLICY <p> ] [ [ WITH ] TAG ( ... ) ] [ COMMENT = '<c>' ]
+    /// ```
+    /// See <https://docs.snowflake.com/en/sql-reference/sql/create-backup-set>
+    CreateBackupSet {
+        /// `OR REPLACE` flag.
+        or_replace: bool,
+        /// `OR ALTER` flag.
+        or_alter: bool,
+        /// `IF NOT EXISTS` flag.
+        if_not_exists: bool,
+        /// Backup set name.
+        name: ObjectName,
+        /// The kind of object the set backs up.
+        target_kind: BackupSetTargetKind,
+        /// The object the set backs up.
+        target: ObjectName,
+        /// `WITH BACKUP POLICY <p>`
+        backup_policy: Option<ObjectName>,
+        /// `[ WITH ] TAG ( <tag> = '<value>' [ , ... ] )`
+        with_tags: Option<Vec<Tag>>,
+        /// `COMMENT = '<c>'`
+        comment: Option<String>,
+    },
+    /// ```sql
+    /// ALTER BACKUP SET <name>
+    ///   { RENAME TO <name> | SET COMMENT = '<c>' | UNSET COMMENT }
+    /// ```
+    AlterBackupSet {
+        /// Backup set name.
+        name: ObjectName,
+        /// The operation to apply.
+        operation: AlterBackupSetOperation,
+    },
+    /// ```sql
+    /// DROP BACKUP SET [IF EXISTS] <name>
+    /// ```
+    DropBackupSet {
+        /// `IF EXISTS` flag.
+        if_exists: bool,
+        /// Backup set name.
+        name: ObjectName,
+    },
+    /// ```sql
+    /// DESC[RIBE] BACKUP SET <name>
+    /// ```
+    DescribeBackupSet {
+        /// Backup set name.
+        name: ObjectName,
+    },
+    /// ```sql
+    /// SHOW BACKUP SETS [ LIKE '<pattern>' ] [ IN <scope> ]
+    /// ```
+    ShowBackupSets {
+        /// Options controlling the SHOW output (filter, `IN <scope>`, etc.).
+        show_options: ShowStatementOptions,
+    },
+    /// ```sql
     /// CREATE [OR REPLACE] AUTHENTICATION POLICY [IF NOT EXISTS] <name>
     ///   [ <property> = <value> ... ] [ COMMENT = '<comment>' ]
     /// ```
@@ -10160,6 +10219,49 @@ impl fmt::Display for Statement {
             }
             Statement::ShowBackupPolicies { show_options } => {
                 write!(f, "SHOW BACKUP POLICIES{show_options}")
+            }
+            Statement::CreateBackupSet {
+                or_replace,
+                or_alter,
+                if_not_exists,
+                name,
+                target_kind,
+                target,
+                backup_policy,
+                with_tags,
+                comment,
+            } => {
+                write!(
+                    f,
+                    "CREATE {or_replace}{or_alter}BACKUP SET {if_not_exists}{name} FOR {target_kind} {target}",
+                    or_replace = if *or_replace { "OR REPLACE " } else { "" },
+                    or_alter = if *or_alter { "OR ALTER " } else { "" },
+                    if_not_exists = if *if_not_exists { "IF NOT EXISTS " } else { "" },
+                )?;
+                if let Some(policy) = backup_policy {
+                    write!(f, " WITH BACKUP POLICY {policy}")?;
+                }
+                if let Some(tags) = with_tags {
+                    write!(f, " WITH TAG ({})", display_comma_separated(tags))?;
+                }
+                if let Some(comment) = comment {
+                    write!(f, " COMMENT = '{}'", value::escape_single_quote_string(comment))?;
+                }
+                Ok(())
+            }
+            Statement::AlterBackupSet { name, operation } => {
+                write!(f, "ALTER BACKUP SET {name} {operation}")
+            }
+            Statement::DropBackupSet { if_exists, name } => {
+                write!(
+                    f,
+                    "DROP BACKUP SET {if_exists}{name}",
+                    if_exists = if *if_exists { "IF EXISTS " } else { "" },
+                )
+            }
+            Statement::DescribeBackupSet { name } => write!(f, "DESCRIBE BACKUP SET {name}"),
+            Statement::ShowBackupSets { show_options } => {
+                write!(f, "SHOW BACKUP SETS{show_options}")
             }
             Statement::CreateNetworkRule {
                 or_replace,
