@@ -70,19 +70,19 @@ pub use self::ddl::{
     AlterDatabase, AlterDatabaseOperation, AlterDatabaseOption, AlterDatabaseOptionName,
     AlterExtension, AlterExtensionMember, AlterExtensionOperation, AlterFunction,
     AlterFunctionAction, AlterFunctionOperation, AlterFunctionSignature, AlterGenericOption,
-    AlterIndexOperation, AlterMaskingPolicyOperation, AlterNetworkRuleOperation, AlterOperator,
-    AlterOperatorClass, AlterOperatorClassOperation, AlterOperatorFamily,
-    AlterOperatorFamilyOperation, AlterOperatorOperation, AlterPasswordPolicyOperation,
-    AlterPolicy, AlterPolicyOperation, AlterProcedure, AlterProcedureOperation,
-    AlterRowAccessPolicyOperation, AlterSchema, AlterSchemaOperation, AlterSemanticViewOperation,
-    AlterSessionPolicyOperation, AlterSnowflakeSecretOperation, AlterTable, AlterTableAlgorithm,
-    AlterTableLock, AlterTableOperation, AlterTableType, AlterTagOperation, AlterTextSearch,
-    AlterTextSearchOperation, AlterTextSearchOption, AlterTrigger, AlterTriggerOperation,
-    AlterType, AlterTypeAddValue, AlterTypeAddValuePosition, AlterTypeOperation, AlterTypeRename,
-    AlterTypeRenameValue, AlterView, AlterViewOperation, BackupPolicyPhase, BackupSetTargetKind,
-    ClusteredBy, ColumnDef, ColumnOption, ColumnOptionDef, ColumnOptions, ColumnPolicy,
-    ColumnPolicyProperty, ConfigurationSet, ConstraintCharacteristics, ConstraintTarget,
-    CreateAggregate, CreateAggregateArgs, CreateAggregateOption, CreateCollation,
+    AlterIndexOperation, AlterMaintenancePolicyOperation, AlterMaskingPolicyOperation,
+    AlterNetworkRuleOperation, AlterOperator, AlterOperatorClass, AlterOperatorClassOperation,
+    AlterOperatorFamily, AlterOperatorFamilyOperation, AlterOperatorOperation,
+    AlterPasswordPolicyOperation, AlterPolicy, AlterPolicyOperation, AlterProcedure,
+    AlterProcedureOperation, AlterRowAccessPolicyOperation, AlterSchema, AlterSchemaOperation,
+    AlterSemanticViewOperation, AlterSessionPolicyOperation, AlterSnowflakeSecretOperation,
+    AlterTable, AlterTableAlgorithm, AlterTableLock, AlterTableOperation, AlterTableType,
+    AlterTagOperation, AlterTextSearch, AlterTextSearchOperation, AlterTextSearchOption,
+    AlterTrigger, AlterTriggerOperation, AlterType, AlterTypeAddValue, AlterTypeAddValuePosition,
+    AlterTypeOperation, AlterTypeRename, AlterTypeRenameValue, AlterView, AlterViewOperation,
+    BackupPolicyPhase, BackupSetTargetKind, ClusteredBy, ColumnDef, ColumnOption, ColumnOptionDef,
+    ColumnOptions, ColumnPolicy, ColumnPolicyProperty, ConfigurationSet, ConstraintCharacteristics,
+    ConstraintTarget, CreateAggregate, CreateAggregateArgs, CreateAggregateOption, CreateCollation,
     CreateCollationDefinition, CreateConnector, CreateDomain, CreateExtension,
     CreateForeignDataWrapper, CreateForeignTable, CreateFunction, CreateIndex, CreateOperator,
     CreateOperatorClass, CreateOperatorFamily, CreatePolicy, CreatePolicyCommand, CreatePolicyType,
@@ -6422,6 +6422,15 @@ pub enum Statement {
         /// Schedule and comment properties.
         options: KeyValueOptions,
     },
+    /// ALTER MAINTENANCE POLICY [IF EXISTS] <name> <operation>
+    AlterMaintenancePolicy {
+        /// Succeed if the policy is absent.
+        if_exists: bool,
+        /// Policy name.
+        name: ObjectName,
+        /// Property mutation or rename.
+        operation: AlterMaintenancePolicyOperation,
+    },
     /// DROP MAINTENANCE POLICY [IF EXISTS] <name>
     DropMaintenancePolicy {
         /// Succeed if the policy is absent.
@@ -10403,6 +10412,9 @@ impl fmt::Display for Statement {
                     write!(f, " {options}")?;
                 }
                 Ok(())
+            }
+            Statement::AlterMaintenancePolicy { if_exists, name, operation } => {
+                write!(f, "ALTER MAINTENANCE POLICY {}{name} {operation}", if *if_exists { "IF EXISTS " } else { "" })
             }
             Statement::DropMaintenancePolicy { if_exists, name } => {
                 write!(f, "DROP MAINTENANCE POLICY {}{name}", if *if_exists { "IF EXISTS " } else { "" })
