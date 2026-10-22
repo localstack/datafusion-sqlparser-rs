@@ -67,22 +67,23 @@ pub use self::ddl::{
     AggregateArgs, AggregateModifyKind, AggregateSignature, Alignment,
     AlterAuthenticationPolicyOperation, AlterBackupPolicyOperation, AlterBackupSetOperation,
     AlterCollation, AlterCollationOperation, AlterColumnOperation, AlterConnectorOwner,
-    AlterDatabase, AlterDatabaseOperation, AlterDatabaseOption, AlterDatabaseOptionName,
-    AlterExtension, AlterExtensionMember, AlterExtensionOperation, AlterFunction,
-    AlterFunctionAction, AlterFunctionOperation, AlterFunctionSignature, AlterGenericOption,
-    AlterIndexOperation, AlterMaintenancePolicyOperation, AlterMaskingPolicyOperation,
-    AlterNetworkRuleOperation, AlterOperator, AlterOperatorClass, AlterOperatorClassOperation,
-    AlterOperatorFamily, AlterOperatorFamilyOperation, AlterOperatorOperation,
-    AlterPasswordPolicyOperation, AlterPolicy, AlterPolicyOperation, AlterProcedure,
-    AlterProcedureOperation, AlterRowAccessPolicyOperation, AlterSchema, AlterSchemaOperation,
-    AlterSemanticViewOperation, AlterSessionPolicyOperation, AlterSnowflakeSecretOperation,
-    AlterTable, AlterTableAlgorithm, AlterTableLock, AlterTableOperation, AlterTableType,
-    AlterTagOperation, AlterTextSearch, AlterTextSearchOperation, AlterTextSearchOption,
-    AlterTrigger, AlterTriggerOperation, AlterType, AlterTypeAddValue, AlterTypeAddValuePosition,
-    AlterTypeOperation, AlterTypeRename, AlterTypeRenameValue, AlterView, AlterViewOperation,
-    BackupPolicyPhase, BackupSetTargetKind, ClusteredBy, ColumnDef, ColumnOption, ColumnOptionDef,
-    ColumnOptions, ColumnPolicy, ColumnPolicyProperty, ConfigurationSet, ConstraintCharacteristics,
-    ConstraintTarget, CreateAggregate, CreateAggregateArgs, CreateAggregateOption, CreateCollation,
+    AlterDataMovementRuleOperation, AlterDatabase, AlterDatabaseOperation, AlterDatabaseOption,
+    AlterDatabaseOptionName, AlterExtension, AlterExtensionMember, AlterExtensionOperation,
+    AlterFunction, AlterFunctionAction, AlterFunctionOperation, AlterFunctionSignature,
+    AlterGenericOption, AlterIndexOperation, AlterMaintenancePolicyOperation,
+    AlterMaskingPolicyOperation, AlterNetworkRuleOperation, AlterOperator, AlterOperatorClass,
+    AlterOperatorClassOperation, AlterOperatorFamily, AlterOperatorFamilyOperation,
+    AlterOperatorOperation, AlterPasswordPolicyOperation, AlterPolicy, AlterPolicyOperation,
+    AlterProcedure, AlterProcedureOperation, AlterRowAccessPolicyOperation, AlterSchema,
+    AlterSchemaOperation, AlterSemanticViewOperation, AlterSessionPolicyOperation,
+    AlterSnowflakeSecretOperation, AlterTable, AlterTableAlgorithm, AlterTableLock,
+    AlterTableOperation, AlterTableType, AlterTagOperation, AlterTextSearch,
+    AlterTextSearchOperation, AlterTextSearchOption, AlterTrigger, AlterTriggerOperation,
+    AlterType, AlterTypeAddValue, AlterTypeAddValuePosition, AlterTypeOperation, AlterTypeRename,
+    AlterTypeRenameValue, AlterView, AlterViewOperation, BackupPolicyPhase, BackupSetTargetKind,
+    ClusteredBy, ColumnDef, ColumnOption, ColumnOptionDef, ColumnOptions, ColumnPolicy,
+    ColumnPolicyProperty, ConfigurationSet, ConstraintCharacteristics, ConstraintTarget,
+    CreateAggregate, CreateAggregateArgs, CreateAggregateOption, CreateCollation,
     CreateCollationDefinition, CreateConnector, CreateDomain, CreateExtension,
     CreateForeignDataWrapper, CreateForeignTable, CreateFunction, CreateIndex, CreateOperator,
     CreateOperatorClass, CreateOperatorFamily, CreatePolicy, CreatePolicyCommand, CreatePolicyType,
@@ -6506,6 +6507,15 @@ pub enum Statement {
         /// Optional comment.
         comment: Option<String>,
     },
+    /// ALTER DATA MOVEMENT RULE [IF EXISTS] <name> <operation>
+    AlterDataMovementRule {
+        /// Succeed if the rule is absent.
+        if_exists: bool,
+        /// Rule name.
+        name: ObjectName,
+        /// Mutation to apply.
+        operation: AlterDataMovementRuleOperation,
+    },
     /// DROP DATA MOVEMENT RULE [IF EXISTS] <name>
     DropDataMovementRule {
         /// Succeed if the rule is absent.
@@ -10746,6 +10756,7 @@ impl fmt::Display for Statement {
                 }
                 Ok(())
             }
+            Statement::AlterDataMovementRule { if_exists, name, operation } => write!(f, "ALTER DATA MOVEMENT RULE{} {name} {operation}", if *if_exists { " IF EXISTS" } else { "" }),
             Statement::DropDataMovementRule { if_exists, name } => write!(f, "DROP DATA MOVEMENT RULE{} {name}", if *if_exists { " IF EXISTS" } else { "" }),
             Statement::DescribeDataMovementRule { name } => write!(f, "DESCRIBE DATA MOVEMENT RULE {name}"),
             Statement::ShowDataMovementRules { show_options } => write!(f, "SHOW DATA MOVEMENT RULES{show_options}"),
