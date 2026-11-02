@@ -17669,7 +17669,11 @@ impl fmt::Display for ExternalVolumeStorageLocation {
         if self.aws_key_id.is_some() || self.aws_secret_key.is_some() {
             write!(f, " CREDENTIALS = (")?;
             if let Some(key_id) = &self.aws_key_id {
-                write!(f, "AWS_KEY_ID = '{}'", value::escape_single_quote_string(key_id))?;
+                write!(
+                    f,
+                    "AWS_KEY_ID = '{}'",
+                    value::escape_single_quote_string(key_id)
+                )?;
             }
             if let Some(secret_key) = &self.aws_secret_key {
                 if self.aws_key_id.is_some() {
