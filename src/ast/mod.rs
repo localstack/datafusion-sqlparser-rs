@@ -4318,6 +4318,8 @@ pub enum Statement {
         file_format: KeyValueOptions,
         /// Additional copy options.
         copy_options: KeyValueOptions,
+        /// Whether the parser flattened an explicit `COPY_OPTIONS` group.
+        copy_options_wrapped: bool,
         /// Optional validation mode string.
         validation_mode: Option<String>,
         /// Optional partition expression for loading.
@@ -12226,6 +12228,7 @@ impl fmt::Display for Statement {
                 pattern,
                 file_format,
                 copy_options,
+                copy_options_wrapped,
                 validation_mode,
                 partition,
             } => {
@@ -12282,13 +12285,10 @@ impl fmt::Display for Statement {
                     write!(f, " FILE_FORMAT=({file_format})")?;
                 }
                 if !copy_options.options.is_empty() {
-                    match kind {
-                        CopyIntoSnowflakeKind::Table => {
-                            write!(f, " COPY_OPTIONS=({copy_options})")?
-                        }
-                        CopyIntoSnowflakeKind::Location | CopyIntoSnowflakeKind::Files => {
-                            write!(f, " {copy_options}")?
-                        }
+                    if *kind == CopyIntoSnowflakeKind::Table && *copy_options_wrapped {
+                        write!(f, " COPY_OPTIONS=({copy_options})")?;
+                    } else {
+                        write!(f, " {copy_options}")?;
                     }
                 }
                 if let Some(validation_mode) = validation_mode {

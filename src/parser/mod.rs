@@ -443,6 +443,7 @@ pub struct Parser<'a> {
     /// otherwise constrained to certain dialects (e.g. trailing
     /// commas) and/or format of parse (e.g. unescaping).
     options: ParserOptions,
+    pub(crate) preserve_copy_load_option_groups: bool,
     /// Ensures the stack does not overflow by limiting recursion depth.
     recursion_counter: RecursionCounter,
     /// Cached failures from `parse_prefix` calls that returned `Err`. See
@@ -532,6 +533,7 @@ impl<'a> Parser<'a> {
             match_recognize_definition: false,
             match_recognize_semantics: None,
             options: ParserOptions::new().with_trailing_commas(dialect.supports_trailing_commas()),
+            preserve_copy_load_option_groups: false,
             failed_prefix_positions: BTreeMap::new(),
             failed_reserved_word_prefix_positions: BTreeMap::new(),
             failed_derived_table_factor_positions: BTreeSet::new(),
@@ -595,6 +597,13 @@ impl<'a> Parser<'a> {
     /// ```
     pub fn with_options(mut self, options: ParserOptions) -> Self {
         self.options = options;
+        self
+    }
+
+    /// Preserve explicit Snowflake `COPY_OPTIONS` groups in table loads as
+    /// named options in input order, rather than replacing the option list.
+    pub fn with_preserved_copy_load_option_groups(mut self) -> Self {
+        self.preserve_copy_load_option_groups = true;
         self
     }
 

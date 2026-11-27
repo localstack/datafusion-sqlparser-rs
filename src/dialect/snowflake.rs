@@ -4955,6 +4955,7 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
     let mut pattern = None;
     let mut validation_mode = None;
     let mut copy_options = Vec::new();
+    let mut copy_options_wrapped = false;
 
     let into: ObjectName = parse_snowflake_stage_name(parser)?;
     if kind == CopyIntoSnowflakeKind::Location {
@@ -5093,10 +5094,12 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
         } else if parser.parse_keyword(Keyword::VALIDATION_MODE) {
             parser.expect_token(&Token::Eq)?;
             validation_mode = Some(parser.next_token().token.to_string());
-        // COPY OPTIONS
-        } else if parser.parse_keyword(Keyword::COPY_OPTIONS) {
+        } else if (kind != CopyIntoSnowflakeKind::Table || !parser.preserve_copy_load_option_groups)
+            && parser.parse_keyword(Keyword::COPY_OPTIONS)
+        {
             parser.expect_token(&Token::Eq)?;
             copy_options = parser.parse_key_value_options(true, &[], false)?.options;
+            copy_options_wrapped = true;
         } else {
             match parser.next_token().token {
                 // Leave the statement terminator for the caller: inside a
@@ -5151,6 +5154,7 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
             options: copy_options,
             delimiter: KeyValueOptionsDelimiter::Space,
         },
+        copy_options_wrapped,
         validation_mode,
         partition,
     })
@@ -5265,6 +5269,7 @@ pub fn parse_copy_files_into(parser: &mut Parser) -> Result<Statement, ParserErr
             options: copy_options,
             delimiter: KeyValueOptionsDelimiter::Space,
         },
+        copy_options_wrapped: false,
         validation_mode: None,
         partition: None,
     })

@@ -380,6 +380,7 @@ impl Spanned for Statement {
                 pattern: _,
                 file_format: _,
                 copy_options: _,
+                copy_options_wrapped: _,
                 validation_mode: _,
                 kind: _,
                 from_query: _,
