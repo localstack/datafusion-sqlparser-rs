@@ -241,6 +241,7 @@ macro_rules! visit_noop {
 }
 
 visit_noop!(u8, u16, u32, u64, i8, i16, i32, i64, char, bool);
+visit_noop!(crate::tokenizer::Location, crate::tokenizer::Span);
 
 impl Visit for String {
     fn visit_dyn(&self, _visitor: &mut dyn Visitor<Break = ()>) -> ControlFlow<()> {
