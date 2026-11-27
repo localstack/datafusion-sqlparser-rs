@@ -223,7 +223,11 @@ impl SnowflakeDialect {
 
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::STORAGE, Keyword::INTEGRATION]) {
             // ALTER STORAGE INTEGRATION
-            return Some(parse_alter_storage_integration(parser));
+            return Some(parse_alter_storage_integration(parser, false));
+        }
+
+        if parser.parse_keywords(&[Keyword::ALTER, Keyword::INTEGRATION]) {
+            return Some(parse_alter_storage_integration(parser, true));
         }
 
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::CATALOG, Keyword::INTEGRATION]) {
@@ -9609,16 +9613,20 @@ fn parse_create_storage_integration(
     })
 }
 
-/// Parse `ALTER STORAGE INTEGRATION [IF EXISTS] <name> { SET <params> | UNSET <props> }`.
+/// Parse `ALTER [STORAGE] INTEGRATION [IF EXISTS] <name> { SET <params> | UNSET <props> }`.
 ///
 /// `SET` options are captured generically as key-value options; `UNSET` takes a
 /// comma-separated list of property names.
-fn parse_alter_storage_integration(parser: &mut Parser) -> Result<Statement, ParserError> {
+fn parse_alter_storage_integration(
+    parser: &mut Parser,
+    generic: bool,
+) -> Result<Statement, ParserError> {
     let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
     let name = parser.parse_object_name(false)?;
     if parser.parse_keyword(Keyword::UNSET) {
         let unset_options = parser.parse_comma_separated(Parser::parse_identifier)?;
         return Ok(Statement::AlterStorageIntegration {
+            generic,
             name,
             if_exists,
             set_options: KeyValueOptions {
@@ -9631,6 +9639,7 @@ fn parse_alter_storage_integration(parser: &mut Parser) -> Result<Statement, Par
     parser.expect_keyword(Keyword::SET)?;
     let set_options = parser.parse_key_value_options(false, &[], false)?;
     Ok(Statement::AlterStorageIntegration {
+        generic,
         name,
         if_exists,
         set_options,

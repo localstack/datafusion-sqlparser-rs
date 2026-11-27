@@ -11699,6 +11699,8 @@ fn test_storage_integration_unset_options() {
         "ALTER STORAGE INTEGRATION storage UNSET USE_PRIVATELINK_ENDPOINT",
         "ALTER STORAGE INTEGRATION IF EXISTS \"UNSET\" UNSET COMMENT, USE_PRIVATELINK_ENDPOINT",
         "ALTER STORAGE INTEGRATION storage SET USE_PRIVATELINK_ENDPOINT=true",
+        "ALTER INTEGRATION api SET API_KEY='key'",
+        "ALTER INTEGRATION IF EXISTS api UNSET API_KEY",
     ] {
         snowflake().verified_stmt(statement);
     }
