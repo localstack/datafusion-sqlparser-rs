@@ -8982,7 +8982,11 @@ fn parse_execute_code_bundle(
     legacy: bool,
     execute_token: AttachedToken,
 ) -> Result<Statement, ParserError> {
-    let name = parser.parse_object_name(false)?;
+    let (name, source) = if !legacy && parser.parse_keyword(Keyword::FROM) {
+        (ObjectName(Vec::new()), Some(parser.parse_literal_string()?))
+    } else {
+        (parser.parse_object_name(false)?, None)
+    };
     let mut options = Vec::new();
     let mut specification = None;
     while matches!(parser.peek_token_ref().token, Token::Word(_)) {
@@ -9011,6 +9015,7 @@ fn parse_execute_code_bundle(
     Ok(Statement::ExecuteCodeBundle {
         execute_token,
         name,
+        source,
         legacy,
         options,
         specification,
