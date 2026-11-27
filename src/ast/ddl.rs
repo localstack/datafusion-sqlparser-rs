@@ -2374,13 +2374,19 @@ pub enum AlterSemanticViewOperation {
     /// `UNSET MAX_STALENESS`
     UnsetMaxStaleness,
     /// `ADD MATERIALIZATION <name> WAREHOUSE = ... AS DIMENSIONS ... METRICS ...`.
-    /// The definition beyond the name is carried opaquely — materializations are
-    /// a performance feature with nothing observable in the emulator.
     AddMaterialization {
         /// The materialization name.
         name: Ident,
-        /// The raw remainder of the clause, re-rendered from its tokens.
-        definition: String,
+        /// The declaration warehouse.
+        warehouse: Ident,
+        /// Opaque optional clauses between the warehouse and AS.
+        options: String,
+        /// Referenced dimensions.
+        dimensions: Vec<ObjectName>,
+        /// Referenced metrics.
+        metrics: Vec<ObjectName>,
+        /// Opaque trailing clauses.
+        tail: String,
     },
     /// `DROP MATERIALIZATION <name>`
     DropMaterialization {
@@ -2428,8 +2434,28 @@ impl fmt::Display for AlterSemanticViewOperation {
                 )
             }
             AlterSemanticViewOperation::UnsetMaxStaleness => write!(f, "UNSET MAX_STALENESS"),
-            AlterSemanticViewOperation::AddMaterialization { name, definition } => {
-                write!(f, "ADD MATERIALIZATION {name} {definition}")
+            AlterSemanticViewOperation::AddMaterialization {
+                name,
+                warehouse,
+                options,
+                dimensions,
+                metrics,
+                tail,
+            } => {
+                write!(f, "ADD MATERIALIZATION {name} WAREHOUSE = {warehouse}")?;
+                if !options.is_empty() {
+                    write!(f, " {options}")?;
+                }
+                write!(
+                    f,
+                    " AS DIMENSIONS {} METRICS {}",
+                    display_comma_separated(dimensions),
+                    display_comma_separated(metrics)
+                )?;
+                if !tail.is_empty() {
+                    write!(f, " {tail}")?;
+                }
+                Ok(())
             }
             AlterSemanticViewOperation::DropMaterialization { name } => {
                 write!(f, "DROP MATERIALIZATION {name}")
