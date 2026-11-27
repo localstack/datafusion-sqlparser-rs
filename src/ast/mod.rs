@@ -7417,9 +7417,11 @@ pub enum Statement {
         params: KeyValueOptions,
     },
     /// ```sql
-    /// ALTER STORAGE INTEGRATION [IF EXISTS] <name> { SET ... | UNSET ... }
+    /// ALTER [STORAGE] INTEGRATION [IF EXISTS] <name> { SET ... | UNSET ... }
     /// ```
     AlterStorageIntegration {
+        /// Whether the `STORAGE` keyword was omitted.
+        generic: bool,
         /// Storage integration name.
         name: ObjectName,
         /// `IF EXISTS` flag.
@@ -11764,6 +11766,7 @@ impl fmt::Display for Statement {
                 Ok(())
             }
             Statement::AlterStorageIntegration {
+                generic,
                 name,
                 if_exists,
                 set_options,
@@ -11771,7 +11774,8 @@ impl fmt::Display for Statement {
             } => {
                 write!(
                     f,
-                    "ALTER STORAGE INTEGRATION {if_exists}{name}",
+                    "ALTER {storage}INTEGRATION {if_exists}{name}",
+                    storage = if *generic { "" } else { "STORAGE " },
                     if_exists = if *if_exists { "IF EXISTS " } else { "" },
                 )?;
                 if unset_options.is_empty() {
