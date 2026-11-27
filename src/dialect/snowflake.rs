@@ -183,7 +183,15 @@ impl SnowflakeDialect {
         }
         if parser.in_scripting_block() && static_join_policy_statement(parser) {
             return Some(Ok(Statement::JoinPolicySql {
-                sql: capture_join_policy_sql(parser),
+                sql: capture_statement_sql(parser),
+            }));
+        }
+        // The search-optimization clause has no grammar here; a top-level
+        // statement is rewritten before dialect dispatch, so carry a body
+        // statement's text for the same rewrite when the body is lowered.
+        if parser.in_scripting_block() && search_optimization_statement(parser) {
+            return Some(Ok(Statement::ExternalAgent {
+                sql: capture_statement_sql(parser),
             }));
         }
         if let Some(statement) = parse_cortex_agent(parser) {
@@ -8012,7 +8020,37 @@ fn static_join_policy_statement(parser: &Parser) -> bool {
     .is_some()
 }
 
-fn capture_join_policy_sql(parser: &mut Parser) -> String {
+/// `ALTER [ICEBERG | DYNAMIC] TABLE [IF EXISTS] <name> { ADD | DROP } SEARCH
+/// OPTIMIZATION …`.
+fn search_optimization_statement(parser: &Parser) -> bool {
+    let word_at = |offset, expected: &str| {
+        matches!(&parser.peek_nth_token_ref(offset).token,
+            Token::Word(word) if word.quote_style.is_none()
+                && word.value.eq_ignore_ascii_case(expected))
+    };
+    if !word_at(0, "ALTER") {
+        return false;
+    }
+    let mut index = if word_at(1, "TABLE") {
+        2
+    } else if (word_at(1, "ICEBERG") || word_at(1, "DYNAMIC")) && word_at(2, "TABLE") {
+        3
+    } else {
+        return false;
+    };
+    if word_at(index, "IF") && word_at(index + 1, "EXISTS") {
+        index += 2;
+    }
+    index += 1;
+    while parser.peek_nth_token_ref(index).token == Token::Period {
+        index += 2;
+    }
+    (word_at(index, "ADD") || word_at(index, "DROP"))
+        && word_at(index + 1, "SEARCH")
+        && word_at(index + 2, "OPTIMIZATION")
+}
+
+fn capture_statement_sql(parser: &mut Parser) -> String {
     let end = (parser.index()..)
         .take_while(|&index| !matches!(parser.token_at(index).token, Token::EOF | Token::SemiColon))
         .filter(|&index| !matches!(parser.token_at(index).token, Token::Whitespace(_)))
