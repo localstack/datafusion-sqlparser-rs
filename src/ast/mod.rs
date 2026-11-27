@@ -7341,6 +7341,8 @@ pub enum Statement {
         execute_token: AttachedToken,
         /// Bundle identifier.
         name: ObjectName,
+        /// Source for an anonymous run in place of a bundle identifier.
+        source: Option<String>,
         /// Whether the legacy NOTEBOOK PROJECT spelling is used.
         legacy: bool,
         /// Execution parameters.
@@ -11685,12 +11687,17 @@ impl fmt::Display for Statement {
             Statement::ExecuteNotebook { name, args, .. } => {
                 write!(f, "EXECUTE NOTEBOOK {name}({})", display_comma_separated(args))
             }
-            Statement::ExecuteCodeBundle { name, legacy, options, specification, .. } => {
+            Statement::ExecuteCodeBundle { name, source, legacy, options, specification, .. } => {
                 write!(
                     f,
-                    "EXECUTE {} {name}",
+                    "EXECUTE {} ",
                     if *legacy { "NOTEBOOK PROJECT" } else { "CODE BUNDLE" }
                 )?;
+                if let Some(source) = source {
+                    write!(f, "FROM {}", Value::SingleQuotedString(source.clone()))?;
+                } else {
+                    write!(f, "{name}")?;
+                }
                 for option in options {
                     write!(f, " {option}")?;
                 }
