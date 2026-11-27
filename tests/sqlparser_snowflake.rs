@@ -3918,6 +3918,20 @@ fn test_copy_into_copy_options() {
         _ => unreachable!(),
     };
     assert_eq!(snowflake().verified_stmt(sql).to_string(), sql);
+
+    let dialect = SnowflakeDialect {};
+    for sql in [
+        "COPY INTO t FROM @s FORCE=true",
+        "COPY INTO t FROM (SELECT $1 FROM @s) on_erorr=CONTINUE COPY_OPTIONS=(FORCE=true)",
+    ] {
+        let statements = Parser::new(&dialect)
+            .with_preserved_copy_load_option_groups()
+            .try_with_sql(sql)
+            .unwrap()
+            .parse_statements()
+            .unwrap();
+        assert_eq!(statements[0].to_string(), sql);
+    }
 }
 
 #[test]
