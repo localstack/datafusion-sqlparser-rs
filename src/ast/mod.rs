@@ -6617,6 +6617,11 @@ pub enum Statement {
         /// Options controlling the SHOW output (filter, `IN <scope>`, etc.).
         show_options: ShowStatementOptions,
     },
+    /// `SHOW MATERIALIZATIONS IN SEMANTIC VIEW <name>`.
+    ShowSemanticViewMaterializations {
+        /// Target semantic view.
+        name: ObjectName,
+    },
     /// ```sql
     /// SHOW SEMANTIC { DIMENSIONS | FACTS | METRICS } [ LIKE '<pattern>' ]
     ///   [ IN { <semantic_view> | ACCOUNT | DATABASE [<db>] | SCHEMA [<db>.<sc>] } ]
@@ -11163,6 +11168,9 @@ impl fmt::Display for Statement {
                     "SHOW {terse}SEMANTIC VIEWS{show_options}",
                     terse = if *terse { "TERSE " } else { "" },
                 )
+            }
+            Statement::ShowSemanticViewMaterializations { name } => {
+                write!(f, "SHOW MATERIALIZATIONS IN SEMANTIC VIEW {name}")
             }
             Statement::ShowSemanticElements {
                 kind,
