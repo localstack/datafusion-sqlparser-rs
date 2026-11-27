@@ -1629,6 +1629,9 @@ impl SnowflakeDialect {
             if parser.parse_keywords(&[Keyword::PASSWORD, Keyword::POLICIES]) {
                 return Some(parse_show_password_policies(parser));
             }
+            if !terse && consume_semantic_word(parser, "MATERIALIZATIONS") {
+                return Some(parse_show_semantic_view_materializations(parser));
+            }
             if parser.parse_keyword(Keyword::SEMANTIC) {
                 if parser.parse_keyword(Keyword::VIEWS) {
                     return Some(parse_show_semantic_views(terse, parser));
@@ -7437,9 +7440,32 @@ fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserErr
     } else if parser.parse_keyword(Keyword::ADD) {
         consume_materialization_keyword(parser)?;
         let name = parser.parse_identifier()?;
+        parser.expect_keyword(Keyword::WAREHOUSE)?;
+        parser.expect_token(&Token::Eq)?;
+        let warehouse = parser.parse_identifier()?;
+        let mut options = Vec::new();
+        while !parser.parse_keyword(Keyword::AS) {
+            match &parser.peek_token_ref().token {
+                Token::EOF | Token::SemiColon => {
+                    return parser.expected_ref("AS", parser.peek_token_ref());
+                }
+                Token::LParen => {
+                    options.push(format!("({})", parse_semantic_view_opaque_paren(parser)?));
+                }
+                _ => options.push(parser.next_token().to_string()),
+            }
+        }
+        parser.expect_keyword(Keyword::DIMENSIONS)?;
+        let dimensions = parser.parse_comma_separated(|parser| parser.parse_object_name(false))?;
+        parser.expect_keyword(Keyword::METRICS)?;
+        let metrics = parser.parse_comma_separated(|parser| parser.parse_object_name(false))?;
         AlterSemanticViewOperation::AddMaterialization {
             name,
-            definition: parse_semantic_view_materialization_body(parser),
+            warehouse,
+            options: options.join(" "),
+            dimensions,
+            metrics,
+            tail: parse_semantic_view_materialization_tail(parser),
         }
     } else if parser.parse_keyword(Keyword::DROP) {
         consume_materialization_keyword(parser)?;
@@ -8209,10 +8235,8 @@ fn external_agent_grant(parser: &Parser) -> bool {
     false
 }
 
-/// Capture the remainder of an `ADD MATERIALIZATION <name> ...` clause opaquely,
-/// re-rendered from its tokens, stopping at the statement boundary. The body is
-/// stored but never interpreted — materializations are ignored by the emulator.
-fn parse_semantic_view_materialization_body(parser: &mut Parser) -> String {
+/// Preserve unmodeled trailing clauses without interpreting them.
+fn parse_semantic_view_materialization_tail(parser: &mut Parser) -> String {
     let mut parts: Vec<String> = Vec::new();
     loop {
         match &parser.peek_token_ref().token {
@@ -8243,6 +8267,12 @@ fn parse_show_semantic_views(terse: bool, parser: &mut Parser) -> Result<Stateme
         terse,
         show_options,
     })
+}
+
+fn parse_show_semantic_view_materializations(parser: &mut Parser) -> Result<Statement, ParserError> {
+    parser.expect_keywords(&[Keyword::IN, Keyword::SEMANTIC, Keyword::VIEW])?;
+    let name = parser.parse_object_name(false)?;
+    Ok(Statement::ShowSemanticViewMaterializations { name })
 }
 
 /// Parse the tail of `SHOW SEMANTIC { DIMENSIONS | FACTS | METRICS }`, whose

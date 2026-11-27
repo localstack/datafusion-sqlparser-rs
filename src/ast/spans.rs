@@ -653,6 +653,7 @@ impl Spanned for Statement {
             Statement::DropSemanticView { .. } => Span::empty(),
             Statement::DescribeSemanticView { .. } => Span::empty(),
             Statement::ShowSemanticViews { .. } => Span::empty(),
+            Statement::ShowSemanticViewMaterializations { name } => name.span(),
             Statement::ShowSemanticElements { .. } => Span::empty(),
             Statement::CreateSessionPolicy { .. } => Span::empty(),
             Statement::AlterSessionPolicy { .. } => Span::empty(),
