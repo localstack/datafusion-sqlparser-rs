@@ -4970,6 +4970,11 @@ pub enum Statement {
         /// Token-rendered SQL, retaining literal values and identifier quoting.
         sql: String,
     },
+    /// A static Python procedure declaration in a Snowflake Scripting body.
+    CreatePythonProcedure {
+        /// SQL retained for the opaque procedure handler, including its body.
+        sql: String,
+    },
     /// Network policy DDL retained for compatibility validation and lowering.
     NetworkPolicy {
         /// Token-rendered SQL preserving quoted identifiers and literal values.
@@ -9576,7 +9581,8 @@ impl fmt::Display for Statement {
             | Statement::Experiment { sql }
             | Statement::ProjectionPolicy { sql }
             | Statement::Listing { sql }
-            | Statement::ExternalAgent { sql } => f.write_str(sql),
+            | Statement::ExternalAgent { sql }
+            | Statement::CreatePythonProcedure { sql } => f.write_str(sql),
             Statement::ShowVariable { variable } => {
                 write!(f, "SHOW")?;
                 if !variable.is_empty() {
