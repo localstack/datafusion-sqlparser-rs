@@ -9084,7 +9084,9 @@ fn parse_execute_code_bundle(
     };
     let mut options = Vec::new();
     let mut specification = None;
-    while matches!(parser.peek_token_ref().token, Token::Word(_)) {
+    while matches!(parser.peek_token_ref().token, Token::Word(_))
+        && (legacy || !parser.peek_keyword(Keyword::INTO))
+    {
         if !legacy && parser.parse_keyword(Keyword::WITH) {
             let keyword = parser.parse_identifier()?;
             if !keyword.value.eq_ignore_ascii_case("SPECIFICATION") {
@@ -9107,6 +9109,12 @@ fn parse_execute_code_bundle(
             value,
         });
     }
+    let into = if !legacy && parser.parse_keyword(Keyword::INTO) {
+        parser.expect_token(&Token::Colon)?;
+        Some(parser.parse_identifier()?)
+    } else {
+        None
+    };
     Ok(Statement::ExecuteCodeBundle {
         execute_token,
         name,
@@ -9114,6 +9122,7 @@ fn parse_execute_code_bundle(
         legacy,
         options,
         specification,
+        into,
     })
 }
 
