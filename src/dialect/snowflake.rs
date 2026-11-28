@@ -7425,6 +7425,32 @@ fn parse_create_semantic_view(
 /// Parse `ALTER SEMANTIC VIEW [IF EXISTS] <name>
 ///   { RENAME TO <name> | SET COMMENT = '...' | UNSET COMMENT
 ///     | SET TAG <t> = '<v>' [, ...] | UNSET TAG <t> [, ...] }`.
+fn parse_semantic_view_properties<T>(
+    parser: &mut Parser,
+    allow_whitespace_separator: bool,
+    parse_value: impl Fn(&mut Parser) -> Result<T, ParserError>,
+) -> Result<(Option<T>, Option<T>), ParserError> {
+    let (comment_first, next_property) = if parser.parse_keyword(Keyword::COMMENT) {
+        (true, "MAX_STALENESS")
+    } else if consume_semantic_word(parser, "MAX_STALENESS") {
+        (false, "COMMENT")
+    } else {
+        return parser.expected_ref("COMMENT, TAG, or MAX_STALENESS", parser.peek_token_ref());
+    };
+    let first = Some(parse_value(parser)?);
+    let comma = parser.consume_token(&Token::Comma);
+    let second = if (comma || allow_whitespace_separator)
+        && consume_semantic_word(parser, next_property)
+    {
+        Some(parse_value(parser)?)
+    } else if comma {
+        return parser.expected_ref(next_property, parser.peek_token_ref());
+    } else {
+        None
+    };
+    Ok(if comment_first { (first, second) } else { (second, first) })
+}
+
 fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserError> {
     let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
     let name = parser.parse_object_name(false)?;
@@ -7437,30 +7463,27 @@ fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserErr
             AlterSemanticViewOperation::SetTags(
                 parser.parse_comma_separated(parse_semantic_view_tag)?,
             )
-        } else if parser.parse_keyword(Keyword::COMMENT) {
-            parser.expect_token(&Token::Eq)?;
-            AlterSemanticViewOperation::SetComment {
-                value: parser.parse_literal_string()?,
-            }
-        } else if consume_semantic_word(parser, "MAX_STALENESS") {
-            parser.expect_token(&Token::Eq)?;
-            AlterSemanticViewOperation::SetMaxStaleness {
-                value: parser.parse_literal_string()?,
-            }
         } else {
-            return parser.expected_ref("COMMENT, TAG, or MAX_STALENESS", parser.peek_token_ref());
+            let (comment, max_staleness) = parse_semantic_view_properties(parser, true, |parser| {
+                parser.expect_token(&Token::Eq)?;
+                parser.parse_literal_string()
+            })?;
+            AlterSemanticViewOperation::SetProperties {
+                comment,
+                max_staleness,
+            }
         }
     } else if parser.parse_keyword(Keyword::UNSET) {
         if parser.parse_keyword(Keyword::TAG) {
             AlterSemanticViewOperation::UnsetTags(
                 parser.parse_comma_separated(|p| p.parse_object_name(false))?,
             )
-        } else if parser.parse_keyword(Keyword::COMMENT) {
-            AlterSemanticViewOperation::UnsetComment
-        } else if consume_semantic_word(parser, "MAX_STALENESS") {
-            AlterSemanticViewOperation::UnsetMaxStaleness
         } else {
-            return parser.expected_ref("COMMENT, TAG, or MAX_STALENESS", parser.peek_token_ref());
+            let (comment, max_staleness) = parse_semantic_view_properties(parser, false, |_| Ok(()))?;
+            AlterSemanticViewOperation::UnsetProperties {
+                comment: comment.is_some(),
+                max_staleness: max_staleness.is_some(),
+            }
         }
     } else if parser.parse_keyword(Keyword::ADD) {
         consume_materialization_keyword(parser)?;
