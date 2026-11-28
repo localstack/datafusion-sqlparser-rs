@@ -24904,6 +24904,7 @@ impl<'a> Parser<'a> {
 
         for privilege in [
             "CREATE API INTEGRATION",
+            "CREATE EXTERNAL ACCESS INTEGRATION",
             "CREATE LISTING",
             "CREATE PREVIEW APPLICATION",
             "IMPORT ORGANIZATION LISTING",
