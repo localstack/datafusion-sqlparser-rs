@@ -141,6 +141,7 @@ define_keywords!(
     APPROVAL,
     APPROXIMATE,
     ARCHIVE,
+    ARCHIVE_FOR_DAYS,
     ARE,
     ARRAY,
     ARRAY_MAX_CARDINALITY,
