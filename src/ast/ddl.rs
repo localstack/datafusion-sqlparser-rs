@@ -2398,6 +2398,8 @@ pub enum AlterSemanticViewOperation {
         metrics: Vec<ObjectName>,
         /// Opaque trailing clauses.
         tail: String,
+        /// The trailing `WHERE (<filter_condition>)` predicate.
+        filter: Option<Box<Expr>>,
     },
     /// `DROP MATERIALIZATION <name>`
     DropMaterialization {
@@ -2453,6 +2455,7 @@ impl fmt::Display for AlterSemanticViewOperation {
                 dimensions,
                 metrics,
                 tail,
+                filter,
                 ..
             } => {
                 write!(f, "ADD MATERIALIZATION {name} WAREHOUSE = {warehouse}")?;
@@ -2470,6 +2473,9 @@ impl fmt::Display for AlterSemanticViewOperation {
                 )?;
                 if !tail.is_empty() {
                     write!(f, " {tail}")?;
+                }
+                if let Some(filter) = filter {
+                    write!(f, " WHERE ({filter})")?;
                 }
                 Ok(())
             }
