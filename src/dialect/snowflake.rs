@@ -7482,6 +7482,19 @@ fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserErr
         let dimensions = parser.parse_comma_separated(|parser| parser.parse_object_name(false))?;
         parser.expect_keyword(Keyword::METRICS)?;
         let metrics = parser.parse_comma_separated(|parser| parser.parse_object_name(false))?;
+        let (tail, filter) = if parser.parse_keyword(Keyword::WHERE) {
+            let filter = parse_semantic_view_materialization_filter(parser).map_err(|err| {
+                match err {
+                    ParserError::ParserError(message) => {
+                        ParserError::ParserError(format!("Materialization WHERE: {message}"))
+                    }
+                    err => err,
+                }
+            })?;
+            (String::new(), Some(Box::new(filter)))
+        } else {
+            (parse_semantic_view_materialization_tail(parser), None)
+        };
         AlterSemanticViewOperation::AddMaterialization {
             name,
             warehouse,
@@ -7489,7 +7502,8 @@ fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserErr
             options: options.join(" "),
             dimensions,
             metrics,
-            tail: parse_semantic_view_materialization_tail(parser),
+            tail,
+            filter,
         }
     } else if parser.parse_keyword(Keyword::DROP) {
         consume_materialization_keyword(parser)?;
@@ -8340,6 +8354,16 @@ fn parse_semantic_view_materialization_tail(parser: &mut Parser) -> String {
         }
     }
     parts.join(" ")
+}
+
+fn parse_semantic_view_materialization_filter(parser: &mut Parser) -> Result<Expr, ParserError> {
+    parser.expect_token(&Token::LParen)?;
+    let filter = parser.parse_expr()?;
+    parser.expect_token(&Token::RParen)?;
+    if !matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
+        return parser.expected_ref("end of statement", parser.peek_token_ref());
+    }
+    Ok(filter)
 }
 
 /// Parse `DROP SEMANTIC VIEW [IF EXISTS] <name>`.
