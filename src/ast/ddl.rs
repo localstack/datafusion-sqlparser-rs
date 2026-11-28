@@ -2379,6 +2379,10 @@ pub enum AlterSemanticViewOperation {
         name: Ident,
         /// The declaration warehouse.
         warehouse: Ident,
+        /// Refresh mode assignments, in source order.
+        refresh_modes: Vec<AttachedToken>,
+        /// First unexpected token following a mode assignment.
+        refresh_mode_suffix: Option<AttachedToken>,
         /// Opaque optional clauses between the warehouse and AS.
         options: String,
         /// Referenced dimensions.
@@ -2437,12 +2441,17 @@ impl fmt::Display for AlterSemanticViewOperation {
             AlterSemanticViewOperation::AddMaterialization {
                 name,
                 warehouse,
+                refresh_modes,
                 options,
                 dimensions,
                 metrics,
                 tail,
+                ..
             } => {
                 write!(f, "ADD MATERIALIZATION {name} WAREHOUSE = {warehouse}")?;
+                for AttachedToken(mode) in refresh_modes {
+                    write!(f, " REFRESH_MODE = {mode}")?;
+                }
                 if !options.is_empty() {
                     write!(f, " {options}")?;
                 }

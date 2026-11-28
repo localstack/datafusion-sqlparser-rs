@@ -7456,8 +7456,25 @@ fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserErr
         parser.expect_keyword(Keyword::WAREHOUSE)?;
         parser.expect_token(&Token::Eq)?;
         let warehouse = parser.parse_identifier()?;
+        let mut refresh_modes = Vec::new();
+        let mut refresh_mode_suffix = None;
         let mut options = Vec::new();
         while !parser.parse_keyword(Keyword::AS) {
+            if parser.parse_keyword(Keyword::REFRESH_MODE) {
+                parser.expect_token(&Token::Eq)?;
+                refresh_modes.push(AttachedToken(parser.next_token()));
+                if refresh_mode_suffix.is_none() {
+                    let suffix = match &parser.peek_token_ref().token {
+                        Token::Word(word) if matches!(word.keyword,
+                            Keyword::AS | Keyword::REFRESH_MODE | Keyword::IMMUTABLE) => None,
+                        Token::Word(_) => Some(parser.peek_nth_token(1)),
+                        Token::EOF | Token::SemiColon => None,
+                        _ => Some(parser.peek_token()),
+                    };
+                    refresh_mode_suffix = suffix.map(AttachedToken);
+                }
+                continue;
+            }
             match &parser.peek_token_ref().token {
                 Token::EOF | Token::SemiColon => {
                     return parser.expected_ref("AS", parser.peek_token_ref());
@@ -7475,6 +7492,8 @@ fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserErr
         AlterSemanticViewOperation::AddMaterialization {
             name,
             warehouse,
+            refresh_modes,
+            refresh_mode_suffix,
             options: options.join(" "),
             dimensions,
             metrics,
