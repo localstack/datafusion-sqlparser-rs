@@ -7461,22 +7461,12 @@ fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserErr
         parser.expect_token(&Token::Eq)?;
         let warehouse = parser.parse_identifier()?;
         let mut refresh_modes = Vec::new();
-        let mut refresh_mode_suffix = None;
         let mut options = Vec::new();
+        let mut in_immutable_predicate = false;
         while !parser.parse_keyword(Keyword::AS) {
-            if parser.parse_keyword(Keyword::REFRESH_MODE) {
-                parser.expect_token(&Token::Eq)?;
-                refresh_modes.push(AttachedToken(parser.next_token()));
-                if refresh_mode_suffix.is_none() {
-                    let suffix = match &parser.peek_token_ref().token {
-                        Token::Word(word) if matches!(word.keyword,
-                            Keyword::AS | Keyword::REFRESH_MODE | Keyword::IMMUTABLE) => None,
-                        Token::Word(_) => Some(parser.peek_nth_token(1)),
-                        Token::EOF | Token::SemiColon => None,
-                        _ => Some(parser.peek_token()),
-                    };
-                    refresh_mode_suffix = suffix.map(AttachedToken);
-                }
+            in_immutable_predicate |= semantic_view_materialization_immutable_where(parser);
+            if !in_immutable_predicate && parser.parse_keyword(Keyword::REFRESH_MODE) {
+                refresh_modes.push(parse_semantic_view_materialization_refresh_mode(parser)?);
                 continue;
             }
             match &parser.peek_token_ref().token {
@@ -7497,7 +7487,6 @@ fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserErr
             name,
             warehouse,
             refresh_modes,
-            refresh_mode_suffix,
             options: options.join(" "),
             dimensions,
             metrics,
@@ -8299,6 +8288,47 @@ fn external_agent_grant(parser: &Parser) -> bool {
         offset += 1;
     }
     false
+}
+
+fn parse_semantic_view_materialization_refresh_mode(
+    parser: &mut Parser,
+) -> Result<AttachedToken, ParserError> {
+    if !parser.consume_token(&Token::Eq) {
+        return parser.expected_ref("semantic view REFRESH_MODE equals", parser.peek_token_ref());
+    }
+    let value = parser.next_token();
+    match &value.token {
+        Token::Word(word) if word.keyword != Keyword::AS => {}
+        Token::Number(..) | Token::SingleQuotedString(_) | Token::DollarQuotedString(_) => {}
+        _ => return parser.expected("semantic view REFRESH_MODE value", value),
+    }
+    expect_semantic_view_refresh_mode_end(parser)?;
+    Ok(AttachedToken(value))
+}
+
+fn semantic_view_materialization_immutable_where(parser: &Parser) -> bool {
+    matches!(&parser.peek_token_ref().token, Token::Word(word) if word.keyword == Keyword::IMMUTABLE)
+        && matches!(&parser.peek_nth_token_ref(1).token, Token::Word(word) if word.keyword == Keyword::WHERE)
+}
+
+fn expect_semantic_view_refresh_mode_end(parser: &Parser) -> Result<(), ParserError> {
+    let next = parser.peek_token_ref();
+    if matches!(&next.token, Token::Word(word) if matches!(word.keyword, Keyword::AS | Keyword::REFRESH_MODE)
+        || (word.keyword == Keyword::WAREHOUSE && parser.peek_nth_token_ref(1).token == Token::Eq))
+        || semantic_view_materialization_immutable_where(parser)
+    {
+        return Ok(());
+    }
+    if matches!(&next.token, Token::Word(word) if word.quote_style.is_none() && word.keyword == Keyword::NoKeyword)
+    {
+        return parser.expected_ref("semantic view REFRESH_MODE end", parser.peek_nth_token_ref(1));
+    }
+    let expected = if parser.get_next_precedence()? > (SnowflakeDialect {}).prec_unknown() {
+        "semantic view REFRESH_MODE end before operator"
+    } else {
+        "semantic view REFRESH_MODE end"
+    };
+    parser.expected_ref(expected, next)
 }
 
 /// Preserve unmodeled trailing clauses without interpreting them.
