@@ -166,6 +166,11 @@ impl SnowflakeDialect {
     /// levels of nesting inside a PostgreSQL backend stack.
     #[inline(never)]
     fn parse_statement_tail(parser: &mut Parser) -> Option<Result<Statement, ParserError>> {
+        if parser.in_scripting_block() && static_python_procedure(parser) {
+            return Some(Ok(Statement::CreatePythonProcedure {
+                sql: capture_statement_sql(parser),
+            }));
+        }
         if parser.parse_keywords(&[Keyword::DEFINE, Keyword::TASK]) {
             return Some(parser.parse_define_task());
         }
@@ -8137,6 +8142,59 @@ fn parse_dbt_project(parser: &mut Parser) -> Option<Result<Statement, ParserErro
     };
     (ddl || grant)
         .then(|| parse_feature_sql(parser).map(|sql| Statement::RowAccessPolicySql { sql }))
+}
+
+fn static_python_procedure(parser: &Parser) -> bool {
+    let word = |offset, expected: &str| {
+        matches!(&parser.peek_nth_token_ref(offset).token,
+            Token::Word(word) if word.quote_style.is_none() && word.value.eq_ignore_ascii_case(expected))
+    };
+    if !word(0, "CREATE") {
+        return false;
+    }
+    let mut offset = 1;
+    if word(offset, "OR") && (word(offset + 1, "REPLACE") || word(offset + 1, "ALTER")) {
+        offset += 2;
+    }
+    while ["SECURE", "TEMP", "TEMPORARY"]
+        .iter()
+        .any(|modifier| word(offset, modifier))
+    {
+        offset += 1;
+    }
+    if !word(offset, "PROCEDURE") {
+        return false;
+    }
+    let mut depth = 0usize;
+    let mut signature_closed = false;
+    let mut tokens = (parser.index()..)
+        .map(|index| &parser.token_at(index).token)
+        .filter(|token| !matches!(token, Token::Whitespace(_)))
+        .skip(offset + 1);
+    while let Some(token) = tokens.next() {
+        match token {
+            Token::EOF | Token::SemiColon => break,
+            Token::LParen => depth += 1,
+            Token::RParen if depth > 0 => {
+                depth -= 1;
+                signature_closed |= depth == 0;
+            }
+            Token::Word(clause)
+                if signature_closed && depth == 0 && clause.quote_style.is_none() =>
+            {
+                match clause.keyword {
+                    Keyword::AS => break,
+                    Keyword::LANGUAGE => {
+                        return matches!(tokens.next(),
+                        Some(Token::Word(language)) if language.value.eq_ignore_ascii_case("PYTHON"))
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn parse_feature_sql(parser: &mut Parser) -> Result<String, ParserError> {
