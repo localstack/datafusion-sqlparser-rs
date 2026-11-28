@@ -6582,6 +6582,15 @@ pub enum Statement {
     /// lists are recursive/expression-bearing). See
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-semantic-view>
     CreateSemanticView(Box<CreateSemanticView>),
+    /// `ALTER STORAGE LIFECYCLE POLICY ... UNSET` of both scalar properties.
+    AlterStorageLifecyclePolicyUnset {
+        /// `IF EXISTS` flag.
+        if_exists: bool,
+        /// The policy name.
+        name: ObjectName,
+        /// Whether `ARCHIVE_FOR_DAYS` precedes `COMMENT`.
+        archive_for_days_first: bool,
+    },
     /// ```sql
     /// ALTER SEMANTIC VIEW [IF EXISTS] <name>
     ///   { RENAME TO <name> | SET COMMENT = '...' | UNSET COMMENT
@@ -11152,6 +11161,22 @@ impl fmt::Display for Statement {
                 Ok(())
             }
             Statement::CreateSemanticView(create) => write!(f, "{create}"),
+            Statement::AlterStorageLifecyclePolicyUnset {
+                if_exists,
+                name,
+                archive_for_days_first,
+            } => {
+                let properties = if *archive_for_days_first {
+                    "ARCHIVE_FOR_DAYS, COMMENT"
+                } else {
+                    "COMMENT, ARCHIVE_FOR_DAYS"
+                };
+                write!(
+                    f,
+                    "ALTER STORAGE LIFECYCLE POLICY {if_exists}{name} UNSET {properties}",
+                    if_exists = if *if_exists { "IF EXISTS " } else { "" },
+                )
+            }
             Statement::AlterSemanticView {
                 if_exists,
                 name,
