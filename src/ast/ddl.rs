@@ -2355,24 +2355,24 @@ pub enum AlterSemanticViewOperation {
         /// The new semantic view name.
         new_name: ObjectName,
     },
-    /// `SET COMMENT = '...'`
-    SetComment {
+    /// `SET COMMENT = '...'`, `SET MAX_STALENESS = '...'`, or both.
+    SetProperties {
         /// The comment value.
-        value: String,
+        comment: Option<String>,
+        /// The max-staleness interval string.
+        max_staleness: Option<String>,
     },
-    /// `UNSET COMMENT`
-    UnsetComment,
+    /// `UNSET COMMENT`, `UNSET MAX_STALENESS`, or both.
+    UnsetProperties {
+        /// Whether to clear the comment.
+        comment: bool,
+        /// Whether to clear max staleness.
+        max_staleness: bool,
+    },
     /// `SET TAG <tag> = '<value>' [ , ... ]`
     SetTags(Vec<Tag>),
     /// `UNSET TAG <tag> [ , ... ]`
     UnsetTags(Vec<ObjectName>),
-    /// `SET MAX_STALENESS = '<interval>'`
-    SetMaxStaleness {
-        /// The max-staleness value (a quoted interval string).
-        value: String,
-    },
-    /// `UNSET MAX_STALENESS`
-    UnsetMaxStaleness,
     /// `ADD MATERIALIZATION <name> WAREHOUSE = ... AS DIMENSIONS ... METRICS ...`.
     AddMaterialization {
         /// The materialization name.
@@ -2420,24 +2420,44 @@ impl fmt::Display for AlterSemanticViewOperation {
             AlterSemanticViewOperation::RenameTo { new_name } => {
                 write!(f, "RENAME TO {new_name}")
             }
-            AlterSemanticViewOperation::SetComment { value } => {
-                write!(f, "SET COMMENT = '{}'", escape_single_quote_string(value))
+            AlterSemanticViewOperation::SetProperties {
+                comment,
+                max_staleness,
+            } => {
+                f.write_str("SET ")?;
+                if let Some(value) = comment {
+                    write!(f, "COMMENT = '{}'", escape_single_quote_string(value))?;
+                    if max_staleness.is_some() {
+                        f.write_str(", ")?;
+                    }
+                }
+                if let Some(value) = max_staleness {
+                    write!(f, "MAX_STALENESS = '{}'", escape_single_quote_string(value))?;
+                }
+                Ok(())
             }
-            AlterSemanticViewOperation::UnsetComment => write!(f, "UNSET COMMENT"),
+            AlterSemanticViewOperation::UnsetProperties {
+                comment,
+                max_staleness,
+            } => {
+                f.write_str("UNSET ")?;
+                if *comment {
+                    f.write_str("COMMENT")?;
+                    if *max_staleness {
+                        f.write_str(", ")?;
+                    }
+                }
+                if *max_staleness {
+                    f.write_str("MAX_STALENESS")?;
+                }
+                Ok(())
+            }
             AlterSemanticViewOperation::SetTags(tags) => {
                 write!(f, "SET TAG {}", display_comma_separated(tags))
             }
             AlterSemanticViewOperation::UnsetTags(tags) => {
                 write!(f, "UNSET TAG {}", display_comma_separated(tags))
             }
-            AlterSemanticViewOperation::SetMaxStaleness { value } => {
-                write!(
-                    f,
-                    "SET MAX_STALENESS = '{}'",
-                    escape_single_quote_string(value)
-                )
-            }
-            AlterSemanticViewOperation::UnsetMaxStaleness => write!(f, "UNSET MAX_STALENESS"),
             AlterSemanticViewOperation::AddMaterialization {
                 name,
                 warehouse,
