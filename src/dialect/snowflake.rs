@@ -166,6 +166,9 @@ impl SnowflakeDialect {
     /// levels of nesting inside a PostgreSQL backend stack.
     #[inline(never)]
     fn parse_statement_tail(parser: &mut Parser) -> Option<Result<Statement, ParserError>> {
+        if parser.parse_keywords(&[Keyword::DEFINE, Keyword::TASK]) {
+            return Some(parser.parse_define_task());
+        }
         if let Some(statement) = parse_feature_statement(parser) {
             return Some(statement);
         }
