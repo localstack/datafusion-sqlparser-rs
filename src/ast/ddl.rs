@@ -2390,8 +2390,6 @@ pub enum AlterSemanticViewOperation {
         warehouse: Ident,
         /// Refresh mode assignments, in source order.
         refresh_modes: Vec<AttachedToken>,
-        /// First unexpected token following a mode assignment.
-        refresh_mode_suffix: Option<AttachedToken>,
         /// Opaque optional clauses between the warehouse and AS.
         options: String,
         /// Referenced dimensions.
