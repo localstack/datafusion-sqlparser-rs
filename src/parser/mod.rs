@@ -6503,7 +6503,7 @@ impl<'a> Parser<'a> {
         } else if self.parse_keyword(Keyword::ACCOUNT) {
             self.parse_create_account()
         } else if self.parse_keyword(Keyword::TASK) {
-            self.parse_create_task(or_replace, or_alter)
+            self.parse_create_task(or_replace, or_alter, false)
         } else if self.parse_keyword(Keyword::ALERT) {
             self.parse_create_alert(or_replace, or_alter)
         } else if self.parse_keywords(&[Keyword::SECURE, Keyword::PROCEDURE]) {
@@ -7180,13 +7180,19 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// Parse `CREATE [OR REPLACE] TASK [IF NOT EXISTS] <name> ... AS <statement>`.
+    pub(crate) fn parse_define_task(&mut self) -> Result<Statement, ParserError> {
+        self.parse_create_task(false, true, true)
+    }
+
+    /// Parse the task header and body shared by CREATE and DEFINE.
     fn parse_create_task(
         &mut self,
         or_replace: bool,
         or_alter: bool,
+        define: bool,
     ) -> Result<Statement, ParserError> {
-        let if_not_exists = self.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
+        let if_not_exists =
+            !define && self.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
         let name = self.parse_object_name(false)?;
         if self.parse_keyword(Keyword::CLONE) {
             if or_alter {
@@ -7227,6 +7233,15 @@ impl<'a> Parser<'a> {
         };
 
         loop {
+            if or_alter
+                && self.peek_nth_keyword(1, Keyword::AS)
+                && (self.peek_keyword(Keyword::STARTED) || self.peek_keyword(Keyword::SUSPENDED))
+            {
+                if !define {
+                    return self.expected_ref("AS", self.peek_token_ref());
+                }
+                self.next_token();
+            }
             if self.parse_keyword(Keyword::AS) {
                 let sql_body = Box::new(self.parse_task_sql_body()?);
                 return Ok(Statement::CreateTask {
