@@ -788,6 +788,7 @@ impl Spanned for Statement {
             | Statement::ProjectionPolicy { .. }
             | Statement::CortexAgent { .. }
             | Statement::ExternalAgent { .. }
+            | Statement::CreatePythonProcedure { .. }
             | Statement::ModelRegistry { .. }
             | Statement::Listing { .. }
             | Statement::TaskOperation { .. }
