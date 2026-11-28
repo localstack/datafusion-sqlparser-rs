@@ -651,6 +651,7 @@ impl Spanned for Statement {
             Statement::ShowPasswordPolicies { .. } => Span::empty(),
             Statement::CreateSemanticView { .. } => Span::empty(),
             Statement::AlterSemanticView { .. } => Span::empty(),
+            Statement::AlterStorageLifecyclePolicyUnset { name, .. } => name.span(),
             Statement::DropSemanticView { .. } => Span::empty(),
             Statement::DescribeSemanticView { .. } => Span::empty(),
             Statement::ShowSemanticViews { .. } => Span::empty(),

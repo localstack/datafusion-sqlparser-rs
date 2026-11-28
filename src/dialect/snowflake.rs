@@ -661,6 +661,28 @@ impl SnowflakeDialect {
             return Some(parse_alter_semantic_view(parser));
         }
 
+        if let Ok(Some((if_exists, name, unset, archive_for_days_first))) = parser.maybe_parse(|parser| {
+            parser.expect_keywords(&[Keyword::ALTER, Keyword::STORAGE, Keyword::LIFECYCLE, Keyword::POLICY])?;
+            let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
+            let name = parser.parse_object_name(false)?;
+            let unset = parser.peek_token();
+            parser.expect_keyword_is(Keyword::UNSET)?;
+            let archive_for_days_first = if parser.parse_keyword(Keyword::ARCHIVE_FOR_DAYS) {
+                true
+            } else {
+                parser.expect_keyword_is(Keyword::COMMENT)?;
+                false
+            };
+            Ok((if_exists, name, unset, archive_for_days_first))
+        }) {
+            let second = if archive_for_days_first { Keyword::COMMENT } else { Keyword::ARCHIVE_FOR_DAYS };
+            return Some(if parser.consume_token(&Token::Comma) && parser.parse_keyword(second) {
+                Ok(Statement::AlterStorageLifecyclePolicyUnset { if_exists, name, archive_for_days_first })
+            } else {
+                parser.expected("a comma-separated storage lifecycle policy property pair", unset)
+            });
+        }
+
         // Must precede the bare `ALTER SESSION` arm below, which would otherwise
         // consume `ALTER SESSION` and mis-parse `POLICY` as a SET/UNSET target.
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::SESSION, Keyword::POLICY]) {
