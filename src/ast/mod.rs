@@ -7246,6 +7246,8 @@ pub enum Statement {
         options: Vec<SqlOption>,
         /// Inline specification override.
         specification: Option<Expr>,
+        /// Optional local variable to receive the return value.
+        into: Option<Ident>,
     },
     /// `SHOW AGENTS` with optional scope and filters.
     ShowAgents {
@@ -11576,7 +11578,9 @@ impl fmt::Display for Statement {
             Statement::ExecuteNotebook { name, args, .. } => {
                 write!(f, "EXECUTE NOTEBOOK {name}({})", display_comma_separated(args))
             }
-            Statement::ExecuteCodeBundle { name, source, legacy, options, specification, .. } => {
+            Statement::ExecuteCodeBundle {
+                name, source, legacy, options, specification, into, ..
+            } => {
                 write!(
                     f,
                     "EXECUTE {} ",
@@ -11592,6 +11596,9 @@ impl fmt::Display for Statement {
                 }
                 if let Some(specification) = specification {
                     write!(f, " WITH SPECIFICATION {specification}")?;
+                }
+                if let Some(into) = into {
+                    write!(f, " INTO :{into}")?;
                 }
                 Ok(())
             }
