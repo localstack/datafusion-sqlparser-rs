@@ -4120,10 +4120,12 @@ fn parse_grant() {
         granted_by,
         current_grants: _,
         on_account,
+        timing,
     }) = stmt
     {
         assert!(!caller);
         assert!(!on_account);
+        assert!(timing.is_none());
         assert_eq!(
             privileges,
             Privileges::All {
