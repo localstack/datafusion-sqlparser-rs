@@ -29188,6 +29188,8 @@ impl<'a> Parser<'a> {
                 // bare word verbatim.
                 let single = if key.value.eq_ignore_ascii_case("DEFAULT_NAMESPACE") {
                     word.value.to_uppercase()
+                } else if key.value.eq_ignore_ascii_case("STORAGE_INTEGRATION") {
+                    word.to_string()
                 } else {
                     word.value.clone()
                 };
