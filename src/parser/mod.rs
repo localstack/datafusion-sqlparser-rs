@@ -23981,6 +23981,15 @@ impl<'a> Parser<'a> {
         self.expect_keyword_is(Keyword::TO)?;
         let grantees = self.parse_grantees()?;
 
+        let timing = if self.dialect.supports_timed_role_grants()
+            && objects.is_none()
+            && matches!(&privileges, Privileges::Actions(actions) if matches!(actions.as_slice(), [Action::Role { .. }]))
+        {
+            self.parse_role_grant_timing()?
+        } else {
+            None
+        };
+
         let with_grant_option =
             self.parse_keywords(&[Keyword::WITH, Keyword::GRANT, Keyword::OPTION]);
 
@@ -24011,11 +24020,34 @@ impl<'a> Parser<'a> {
             objects,
             on_account,
             grantees,
+            timing,
             with_grant_option,
             as_grantor,
             granted_by,
             current_grants,
         })
+    }
+
+    fn parse_role_grant_timing(&mut self) -> Result<Option<RoleGrantTiming>, ParserError> {
+        let expiry = if self.parse_keywords(&[Keyword::FOR, Keyword::INTERVAL]) {
+            RoleGrantExpiry::Interval(self.parse_role_grant_expiry_literal()?)
+        } else if self.parse_keyword(Keyword::UNTIL) {
+            RoleGrantExpiry::Until(self.parse_role_grant_expiry_literal()?)
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(RoleGrantTiming {
+            expiry,
+            reset_expiration: self.parse_keywords(&[Keyword::RESET, Keyword::EXPIRATION]),
+        }))
+    }
+
+    fn parse_role_grant_expiry_literal(&mut self) -> Result<String, ParserError> {
+        let token = self.next_token();
+        match token.token {
+            Token::SingleQuotedString(value) => Ok(value),
+            _ => self.expected("single-quoted string", token),
+        }
     }
 
     /// Parse a `GRANT` of role membership, after the `GRANT` keyword.

@@ -1881,6 +1881,10 @@ impl SnowflakeDialect {
 }
 
 impl Dialect for SnowflakeDialect {
+    fn supports_timed_role_grants(&self) -> bool {
+        true
+    }
+
     fn supports_qualified_dollar_variables(&self) -> bool {
         true
     }
