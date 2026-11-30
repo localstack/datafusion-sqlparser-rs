@@ -7902,6 +7902,27 @@ fn parse_feature_statement(parser: &mut Parser) -> Option<Result<Statement, Pars
     } else {
         1
     };
+    let artifact_repository = (["CREATE", "ALTER", "DROP", "DESC", "DESCRIBE"]
+        .iter()
+        .any(|verb| word_at(0, verb))
+        && word_at(object, "ARTIFACT")
+        && word_at(object + 1, "REPOSITORY"))
+        || (word_at(0, "SHOW") && word_at(1, "ARTIFACT") && word_at(2, "REPOSITORIES"))
+        || (word_at(0, "SHOW")
+            && ["PACKAGES", "VERSIONS", "FILES"].iter().any(|kind| word_at(1, kind))
+            && {
+                let index = if word_at(2, "LIKE") { 4 } else { 2 };
+                word_at(index, "IN") && word_at(index + 1, "ARTIFACT") && word_at(index + 2, "REPOSITORY")
+            });
+    let repository_grant = (word_at(0, "GRANT") || word_at(0, "REVOKE")) && {
+        let on = (1..).take_while(|&offset| {
+            !matches!(parser.peek_nth_token_ref(offset).token, Token::EOF | Token::SemiColon)
+        }).find(|&offset| word_at(offset, "ON"));
+        on.is_some_and(|on| word_at(on + 1, "ARTIFACT") && word_at(on + 2, "REPOSITORY"))
+    };
+    if artifact_repository || repository_grant {
+        return Some(parse_feature_sql(parser).map(|sql| Statement::ArtifactRepositorySql { sql }));
+    }
     let postgres = word_at(object, "POSTGRES")
         && (word_at(object + 1, "INSTANCE") || word_at(object + 1, "INSTANCES"));
     let grant = if word_at(0, "GRANT") || word_at(0, "REVOKE") {
