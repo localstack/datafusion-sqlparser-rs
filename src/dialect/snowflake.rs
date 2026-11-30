@@ -4741,6 +4741,7 @@ fn parse_stage_properties(parser: &mut Parser) -> Result<StageProperties, Parser
             storage_integration,
             credentials,
             credentials_specified,
+            preceding_credentials: vec![],
         },
         directory_table_params: KeyValueOptions {
             options: directory_table_params,
@@ -4996,6 +4997,7 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
             delimiter: KeyValueOptionsDelimiter::Space,
         },
         credentials_specified: false,
+        preceding_credentials: vec![],
     };
     let mut from_query = None;
     let mut partition = None;
@@ -5006,8 +5008,15 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
     let mut copy_options_wrapped = false;
 
     let into: ObjectName = parse_snowflake_stage_name(parser)?;
+    let direct_s3_unload = kind == CopyIntoSnowflakeKind::Location
+        && matches!(into.0.as_slice(), [ObjectNamePart::Identifier(location)] if location.value.starts_with("s3://"));
     if kind == CopyIntoSnowflakeKind::Location {
-        parse_stage_params(parser, &mut stage_params, Some(&mut copy_options))?;
+        parse_stage_params(
+            parser,
+            &mut stage_params,
+            Some(&mut copy_options),
+            direct_s3_unload,
+        )?;
     }
 
     let into_columns = match &parser.peek_token().token {
@@ -5029,7 +5038,7 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
             if parser.consume_token(&Token::LParen) {
                 from_stage_args = Some(parser.parse_table_function_args()?);
             }
-            parse_stage_params(parser, &mut stage_params, None)?;
+            parse_stage_params(parser, &mut stage_params, None, false)?;
 
             // Parse an optional alias
             from_stage_alias = parser
@@ -5061,7 +5070,7 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
             );
             let unload_options =
                 (kind == CopyIntoSnowflakeKind::Location).then_some(&mut copy_options);
-            parse_stage_params(parser, &mut stage_params, unload_options)?;
+            parse_stage_params(parser, &mut stage_params, unload_options, direct_s3_unload)?;
 
             // as
             from_stage_alias = if parser.parse_keyword(Keyword::AS) {
@@ -5113,6 +5122,8 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
                     option_value: KeyValueOptionKind::Single(value),
                 }];
             }
+        } else if direct_s3_unload && parser.parse_keyword(Keyword::CREDENTIALS) {
+            parse_stage_credentials(parser, &mut stage_params, true)?;
         // PARTITION BY
         } else if parser.parse_keywords(&[Keyword::PARTITION, Keyword::BY]) {
             partition = Some(Box::new(parser.parse_expr()?))
@@ -5328,6 +5339,7 @@ pub fn parse_copy_files_into(parser: &mut Parser) -> Result<Statement, ParserErr
                 delimiter: KeyValueOptionsDelimiter::Space,
             },
             credentials_specified: false,
+            preceding_credentials: vec![],
         },
         from_transformations: None,
         from_query,
@@ -5482,6 +5494,7 @@ fn parse_stage_params(
     parser: &mut Parser,
     params: &mut StageParamsObject,
     unload_options: Option<&mut Vec<KeyValueOption>>,
+    direct_s3_unload: bool,
 ) -> Result<(), ParserError> {
     // URL
     if parser.parse_keyword(Keyword::URL) {
@@ -5515,13 +5528,11 @@ fn parse_stage_params(
     }
 
     // CREDENTIALS
-    if parser.parse_keyword(Keyword::CREDENTIALS) {
-        parser.expect_token(&Token::Eq)?;
-        params.credentials_specified = true;
-        params
-            .credentials
-            .options
-            .extend(parser.parse_key_value_options(true, &[], false)?.options);
+    while parser.parse_keyword(Keyword::CREDENTIALS) {
+        parse_stage_credentials(parser, params, direct_s3_unload)?;
+        if !direct_s3_unload {
+            break;
+        }
     }
 
     // ENCRYPTION
@@ -5534,6 +5545,24 @@ fn parse_stage_params(
             .extend(parser.parse_key_value_options(true, &[], false)?.options);
     }
 
+    Ok(())
+}
+
+fn parse_stage_credentials(
+    parser: &mut Parser,
+    params: &mut StageParamsObject,
+    separate_bags: bool,
+) -> Result<(), ParserError> {
+    parser.expect_token(&Token::Eq)?;
+    let credentials = parser.parse_key_value_options(true, &[], false)?;
+    if separate_bags && params.credentials_specified {
+        params
+            .preceding_credentials
+            .push(core::mem::replace(&mut params.credentials, credentials));
+    } else {
+        params.credentials.options.extend(credentials.options);
+    }
+    params.credentials_specified = true;
     Ok(())
 }
 
