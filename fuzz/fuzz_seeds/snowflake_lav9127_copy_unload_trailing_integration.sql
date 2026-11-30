@@ -1,0 +1,1 @@
+COPY INTO 's3://bucket/' FROM (SELECT 1) STORAGE_INTEGRATION = "Example";
