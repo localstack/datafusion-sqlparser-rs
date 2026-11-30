@@ -688,6 +688,15 @@ impl SnowflakeDialect {
             });
         }
 
+        if parser.parse_keywords(&[
+            Keyword::ALTER,
+            Keyword::STORAGE,
+            Keyword::LIFECYCLE,
+            Keyword::POLICY,
+        ]) {
+            return Some(parse_alter_storage_lifecycle_policy(parser));
+        }
+
         // Must precede the bare `ALTER SESSION` arm below, which would otherwise
         // consume `ALTER SESSION` and mis-parse `POLICY` as a SET/UNSET target.
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::SESSION, Keyword::POLICY]) {
@@ -7494,6 +7503,39 @@ fn parse_semantic_view_properties<T>(
         None
     };
     Ok(if comment_first { (first, second) } else { (second, first) })
+}
+
+fn parse_alter_storage_lifecycle_policy(parser: &mut Parser) -> Result<Statement, ParserError> {
+    let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
+    let name = parser.parse_object_name(false)?;
+    parser.expect_keyword(Keyword::SET)?;
+    let tier_first = parser.parse_keyword(Keyword::ARCHIVE_TIER);
+    let tier = |parser: &mut Parser| {
+        parser.expect_token(&Token::Eq)?;
+        parser.parse_identifier()
+    };
+    let days = |parser: &mut Parser| -> Result<String, ParserError> {
+        parser.expect_token(&Token::Eq)?;
+        Ok(parser.parse_number()?.to_string())
+    };
+    let (archive_tier, archive_for_days) = if tier_first {
+        let archive_tier = tier(parser)?;
+        let _ = parser.consume_token(&Token::Comma);
+        parser.expect_keyword(Keyword::ARCHIVE_FOR_DAYS)?;
+        (archive_tier, days(parser)?)
+    } else {
+        parser.expect_keyword(Keyword::ARCHIVE_FOR_DAYS)?;
+        let archive_for_days = days(parser)?;
+        let _ = parser.consume_token(&Token::Comma);
+        parser.expect_keyword(Keyword::ARCHIVE_TIER)?;
+        (tier(parser)?, archive_for_days)
+    };
+    Ok(Statement::AlterStorageLifecyclePolicy {
+        if_exists,
+        name,
+        archive_tier,
+        archive_for_days,
+    })
 }
 
 fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserError> {

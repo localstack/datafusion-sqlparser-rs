@@ -142,6 +142,7 @@ define_keywords!(
     APPROXIMATE,
     ARCHIVE,
     ARCHIVE_FOR_DAYS,
+    ARCHIVE_TIER,
     ARE,
     ARRAY,
     ARRAY_MAX_CARDINALITY,
