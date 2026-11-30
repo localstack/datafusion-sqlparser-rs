@@ -202,6 +202,11 @@ impl SnowflakeDialect {
                 sql: capture_statement_sql(parser),
             }));
         }
+        if parser.in_scripting_block()
+            && privacy_policy_statement(|index| &parser.peek_nth_token_ref(index).token).is_some()
+        {
+            return Some(parse_feature_sql(parser).map(|sql| Statement::PrivacyPolicySql { sql }));
+        }
         if let Some(statement) = parse_cortex_agent(parser) {
             return Some(statement);
         }
@@ -7623,6 +7628,94 @@ pub enum JoinPolicyStatement {
     Read,
     /// Policy removal or removal of a reference.
     Remove,
+}
+
+/// The action of a privacy-policy statement whose identity would be lost in compatibility parsing.
+pub enum PrivacyPolicyStatement {
+    /// Policy creation, modification, attachment, or grant.
+    Use,
+    /// Policy metadata.
+    Read,
+    /// Policy removal, detach, or revoke.
+    Remove,
+}
+
+/// Classify privacy-policy syntax from the significant tokens of a single statement.
+pub fn privacy_policy_statement<'a>(
+    token_at: impl Fn(usize) -> &'a Token,
+) -> Option<PrivacyPolicyStatement> {
+    use PrivacyPolicyStatement::{Read, Remove, Use};
+
+    let word = |index, expected: &str| {
+        matches!(token_at(index), Token::Word(word)
+            if word.quote_style.is_none() && word.value.eq_ignore_ascii_case(expected))
+    };
+    let policy = |index| word(index, "PRIVACY") && word(index + 1, "POLICY");
+    let after_name = |mut index| {
+        index += 1;
+        while *token_at(index) == Token::Period {
+            index += 2;
+        }
+        index
+    };
+    if word(0, "CREATE") {
+        let kind = if word(1, "OR") && word(2, "REPLACE") { 3 } else { 1 };
+        return policy(kind).then_some(Use);
+    }
+    if word(0, "ALTER") {
+        if policy(1) {
+            let name = if word(3, "IF") && word(4, "EXISTS") { 5 } else { 3 };
+            return Some(if word(after_name(name), "UNSET") { Remove } else { Use });
+        }
+        if word(1, "TABLE") || word(1, "VIEW") {
+            let action = after_name(2);
+            if policy(action + 1) {
+                if word(action, "ADD") {
+                    return Some(Use);
+                }
+                if word(action, "DROP") {
+                    return Some(Remove);
+                }
+            }
+        }
+    }
+    if word(0, "SHOW") && word(1, "PRIVACY") && word(2, "POLICIES") {
+        return Some(Read);
+    }
+    if policy(1) {
+        if word(0, "DESC") || word(0, "DESCRIBE") {
+            return Some(Read);
+        }
+        if word(0, "DROP") {
+            return Some(Remove);
+        }
+    }
+    let grant = word(0, "GRANT");
+    if grant || word(0, "REVOKE") {
+        let start = if !grant && word(1, "GRANT") && word(2, "OPTION") && word(3, "FOR") {
+            4
+        } else {
+            1
+        };
+        let on = (start..)
+            .take_while(|&index| !matches!(token_at(index), Token::EOF | Token::SemiColon))
+            .find(|&index| word(index, "ON"))?;
+        let schema_target = word(on + 1, "SCHEMA")
+            || ((word(on + 1, "ALL") || word(on + 1, "FUTURE"))
+                && word(on + 2, "SCHEMAS")
+                && word(on + 3, "IN")
+                && word(on + 4, "DATABASE"));
+        let privacy_privilege = (start..on).any(|index| {
+            (index == start || *token_at(index - 1) == Token::Comma)
+                && policy(index + 1)
+                && ((word(on + 1, "ACCOUNT") && word(index, "APPLY"))
+                    || (schema_target && word(index, "CREATE")))
+        });
+        if policy(on + 1) || privacy_privilege {
+            return Some(if grant { Use } else { Remove });
+        }
+    }
+    None
 }
 
 /// Classify join-policy syntax from significant tokens of a single statement.
