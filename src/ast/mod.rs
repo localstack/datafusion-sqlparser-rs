@@ -5002,6 +5002,11 @@ pub enum Statement {
         /// Token-rendered SQL.
         sql: String,
     },
+    /// Privacy-policy syntax preserved for lowering Snowflake Scripting bodies.
+    PrivacyPolicySql {
+        /// Token-rendered SQL.
+        sql: String,
+    },
     /// Projection-policy compatibility SQL retained across scripting-body parsing.
     ProjectionPolicy {
         /// Token-rendered SQL retaining the policy object kind before lowering.
@@ -9635,6 +9640,7 @@ impl fmt::Display for Statement {
             | Statement::PostgresInstance { sql }
             | Statement::RowAccessPolicySql { sql }
             | Statement::JoinPolicySql { sql }
+            | Statement::PrivacyPolicySql { sql }
             | Statement::CortexAgent { sql }
             | Statement::ModelRegistry { sql }
             | Statement::TaskOperation { sql }

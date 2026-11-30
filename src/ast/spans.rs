@@ -787,6 +787,7 @@ impl Spanned for Statement {
             | Statement::DatasetVersion { .. }
             | Statement::RowAccessPolicySql { .. }
             | Statement::JoinPolicySql { .. }
+            | Statement::PrivacyPolicySql { .. }
             | Statement::ProjectionPolicy { .. }
             | Statement::CortexAgent { .. }
             | Statement::ExternalAgent { .. }
