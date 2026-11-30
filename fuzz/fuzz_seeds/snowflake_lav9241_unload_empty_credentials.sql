@@ -1,0 +1,1 @@
+COPY INTO 's3://bucket/' FROM t CREDENTIALS=()
