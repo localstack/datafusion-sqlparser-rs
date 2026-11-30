@@ -55,6 +55,8 @@ pub struct StageParamsObject {
     pub storage_integration: Option<String>,
     /// Credentials for accessing the stage.
     pub credentials: KeyValueOptions,
+    /// Credential bags preceding the effective (last) bag in a direct S3 unload.
+    pub preceding_credentials: Vec<KeyValueOptions>,
     /// Whether a CREDENTIALS clause was present, including an empty bag.
     pub credentials_specified: bool,
 }
@@ -119,7 +121,13 @@ impl fmt::Display for StageParamsObject {
         if let Some(arn) = &self.aws_access_point_arn {
             write!(f, " AWS_ACCESS_POINT_ARN='{}'", arn.replace('\'', "''"))?;
         }
-        if !self.credentials.options.is_empty() {
+        for credentials in &self.preceding_credentials {
+            write!(f, " CREDENTIALS=({credentials})")?;
+        }
+        if self.credentials_specified
+            || !self.credentials.options.is_empty()
+            || !self.preceding_credentials.is_empty()
+        {
             write!(f, " CREDENTIALS=({})", self.credentials)?;
         }
         if !self.encryption.options.is_empty() {
