@@ -40,11 +40,11 @@ use crate::ast::{
     CreateSemanticView, CreateTable, CreateTableLikeKind, DollarQuotedString, DynamicTableStartAt,
     Expr, ExternalAccessAllowedList, ExternalFunctionCompression, ExternalFunctionHeader,
     ExternalFunctionParams, ExternalTablePartitionColumn, ExternalVolumeEncryption,
-    ExternalVolumeStorageLocation, FunctionBehavior, FunctionCalledOnNull, FunctionReturnType,
+    ExternalVolumeStorageLocation, FunctionArg, FunctionArgExpr, FunctionBehavior, FunctionCalledOnNull, FunctionReturnType,
     GeneratedAs, Ident, IdentityParameters, IdentityProperty, IdentityPropertyFormatKind,
     IdentityPropertyKind, IdentityPropertyOrder, InitializeKind, Insert, ModifyBackupAction,
     MultiTableInsertIntoClause, MultiTableInsertType, MultiTableInsertValue,
-    MultiTableInsertValues, MultiTableInsertWhenClause, ObjectName, ObjectNamePart, ObjectType,
+    MultiTableInsertValues, MultiTableInsertWhenClause, ObjectName, ObjectNamePart, ObjectNamePartFunction, ObjectType,
     OperateFunctionArg, ProcedureExecuteAs, Query, RefreshModeKind, RenameTableNameKind,
     RowAccessPolicy, SemanticViewClause, SemanticViewColumnAccess, SemanticViewCortexSearch,
     SemanticViewDistinctRange, SemanticViewExpr, SemanticViewNonAdditiveDimension,
@@ -4989,7 +4989,7 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
 
     let into: ObjectName = parse_snowflake_stage_name(parser)?;
     if kind == CopyIntoSnowflakeKind::Location {
-        stage_params = parse_stage_params(parser)?;
+        parse_stage_params(parser, &mut stage_params, Some(&mut copy_options))?;
     }
 
     let into_columns = match &parser.peek_token().token {
@@ -5011,7 +5011,7 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
             if parser.consume_token(&Token::LParen) {
                 from_stage_args = Some(parser.parse_table_function_args()?);
             }
-            stage_params = parse_stage_params(parser)?;
+            parse_stage_params(parser, &mut stage_params, None)?;
 
             // Parse an optional alias
             from_stage_alias = parser
@@ -5026,8 +5026,24 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
         }
         _ => {
             parser.prev_token();
-            from_stage = Some(parse_snowflake_stage_name(parser)?);
-            stage_params = parse_stage_params(parser)?;
+            from_stage = Some(
+                if kind == CopyIntoSnowflakeKind::Location
+                    && matches!(&parser.peek_token_ref().token, Token::Placeholder(marker) if marker == "?")
+                {
+                    let value = parser.parse_value()?;
+                    ObjectName(vec![ObjectNamePart::Function(ObjectNamePartFunction {
+                        name: Ident::new("IDENTIFIER"),
+                        args: vec![FunctionArg::Unnamed(FunctionArgExpr::Expr(Expr::Value(
+                            value,
+                        )))],
+                    })])
+                } else {
+                    parse_snowflake_stage_name(parser)?
+                },
+            );
+            let unload_options =
+                (kind == CopyIntoSnowflakeKind::Location).then_some(&mut copy_options);
+            parse_stage_params(parser, &mut stage_params, unload_options)?;
 
             // as
             from_stage_alias = if parser.parse_keyword(Keyword::AS) {
@@ -5128,7 +5144,15 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
             && parser.parse_keyword(Keyword::COPY_OPTIONS)
         {
             parser.expect_token(&Token::Eq)?;
-            copy_options = parser.parse_key_value_options(true, &[], false)?.options;
+            let options = parser.parse_key_value_options(true, &[], false)?.options;
+            if kind == CopyIntoSnowflakeKind::Location {
+                copy_options.retain(|option: &KeyValueOption| {
+                    option.option_name.eq_ignore_ascii_case("STORAGE_INTEGRATION")
+                });
+                copy_options.extend(options);
+            } else {
+                copy_options = options;
+            }
             copy_options_wrapped = true;
         } else {
             match parser.next_token().token {
@@ -5436,73 +5460,63 @@ fn parse_select_item_for_data_load(
     })
 }
 
-fn parse_stage_params(parser: &mut Parser) -> Result<StageParamsObject, ParserError> {
-    let (mut url, mut storage_integration, mut endpoint) = (None, None, None);
-    let mut encryption: KeyValueOptions = KeyValueOptions {
-        options: vec![],
-        delimiter: KeyValueOptionsDelimiter::Space,
-    };
-    let mut credentials: KeyValueOptions = KeyValueOptions {
-        options: vec![],
-        delimiter: KeyValueOptionsDelimiter::Space,
-    };
-
+fn parse_stage_params(
+    parser: &mut Parser,
+    params: &mut StageParamsObject,
+    unload_options: Option<&mut Vec<KeyValueOption>>,
+) -> Result<(), ParserError> {
     // URL
     if parser.parse_keyword(Keyword::URL) {
         parser.expect_token(&Token::Eq)?;
-        url = Some(match parser.next_token().token {
+        params.url = Some(match parser.next_token().token {
             Token::SingleQuotedString(word) => Ok(word),
             _ => parser.expected_ref("a URL statement", parser.peek_token_ref()),
         }?)
     }
 
     // STORAGE INTEGRATION
-    if parser.parse_keyword(Keyword::STORAGE_INTEGRATION) {
-        parser.expect_token(&Token::Eq)?;
-        storage_integration = Some(parser.next_token().token.to_string());
+    if let Token::Word(word) = parser.peek_token().token {
+        if word.keyword == Keyword::STORAGE_INTEGRATION {
+        parser.advance_token();
+        if let Some(options) = unload_options {
+            options.push(parser.parse_key_value_option(&word, false)?);
+        } else {
+            parser.expect_token(&Token::Eq)?;
+            params.storage_integration = Some(parser.next_token().token.to_string());
+        }
+        }
     }
 
     // ENDPOINT
     if parser.parse_keyword(Keyword::ENDPOINT) {
         parser.expect_token(&Token::Eq)?;
-        endpoint = Some(match parser.next_token().token {
+        params.endpoint = Some(match parser.next_token().token {
             Token::SingleQuotedString(word) => Ok(word),
             _ => parser.expected_ref("an endpoint statement", parser.peek_token_ref()),
         }?)
     }
 
     // CREDENTIALS
-    let credentials_specified = parser.parse_keyword(Keyword::CREDENTIALS);
-    if credentials_specified {
+    if parser.parse_keyword(Keyword::CREDENTIALS) {
         parser.expect_token(&Token::Eq)?;
-        credentials = KeyValueOptions {
-            options: parser.parse_key_value_options(true, &[], false)?.options,
-            delimiter: KeyValueOptionsDelimiter::Space,
-        };
+        params.credentials_specified = true;
+        params
+            .credentials
+            .options
+            .extend(parser.parse_key_value_options(true, &[], false)?.options);
     }
 
     // ENCRYPTION
-    let encryption_specified = parser.parse_keyword(Keyword::ENCRYPTION);
-    if encryption_specified {
+    if parser.parse_keyword(Keyword::ENCRYPTION) {
         parser.expect_token(&Token::Eq)?;
-        encryption = KeyValueOptions {
-            options: parser.parse_key_value_options(true, &[], false)?.options,
-            delimiter: KeyValueOptionsDelimiter::Space,
-        };
+        params.encryption_specified = true;
+        params
+            .encryption
+            .options
+            .extend(parser.parse_key_value_options(true, &[], false)?.options);
     }
 
-    Ok(StageParamsObject {
-        undrop_retention: None,
-        url,
-        encryption,
-        encryption_specified,
-        endpoint,
-        use_privatelink_endpoint: None,
-        aws_access_point_arn: None,
-        storage_integration,
-        credentials,
-        credentials_specified,
-    })
+    Ok(())
 }
 
 /// Parses options separated by blank spaces, commas, or new lines like:
@@ -9852,12 +9866,29 @@ fn parse_create_storage_integration(
 ) -> Result<Statement, ParserError> {
     let if_not_exists = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
     let name = parser.parse_object_name(false)?;
-    let params = parser.parse_key_value_options(false, &[], false)?;
+    let mut params = parser.parse_key_value_options(false, &[Keyword::STORAGE_LOCATIONS], false)?;
+    let storage_locations = if parser.parse_keyword(Keyword::STORAGE_LOCATIONS) {
+        parser.expect_token(&Token::Eq)?;
+        parser.expect_token(&Token::LParen)?;
+        let locations = parser.parse_comma_separated(|parser| {
+            parser.parse_key_value_options(true, &[], false)
+        })?;
+        parser.expect_token(&Token::RParen)?;
+        let trailing = parser.parse_key_value_options(false, &[], false)?;
+        if matches!(trailing.delimiter, KeyValueOptionsDelimiter::Comma) {
+            params.delimiter = trailing.delimiter;
+        }
+        params.options.extend(trailing.options);
+        Some(locations)
+    } else {
+        None
+    };
     Ok(Statement::CreateStorageIntegration {
         or_replace,
         if_not_exists,
         name,
         params,
+        storage_locations,
     })
 }
 
