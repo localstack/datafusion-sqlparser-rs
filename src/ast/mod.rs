@@ -7543,6 +7543,8 @@ pub enum Statement {
         name: ObjectName,
         /// Configuration parameters (`TYPE`, `ENABLED`, `STORAGE_PROVIDER`, …).
         params: KeyValueOptions,
+        /// Optional list of named storage locations.
+        storage_locations: Option<Vec<KeyValueOptions>>,
     },
     /// ```sql
     /// ALTER [STORAGE] INTEGRATION [IF EXISTS] <name> { SET ... | UNSET ... }
@@ -11914,6 +11916,7 @@ impl fmt::Display for Statement {
                 if_not_exists,
                 name,
                 params,
+                storage_locations,
             } => {
                 write!(
                     f,
@@ -11923,6 +11926,16 @@ impl fmt::Display for Statement {
                 )?;
                 if !params.options.is_empty() {
                     write!(f, " {params}")?;
+                }
+                if let Some(locations) = storage_locations {
+                    write!(f, " STORAGE_LOCATIONS=(")?;
+                    for (index, location) in locations.iter().enumerate() {
+                        if index > 0 {
+                            write!(f, ", ")?;
+                        }
+                        write!(f, "({location})")?;
+                    }
+                    write!(f, ")")?;
                 }
                 Ok(())
             }
@@ -12281,6 +12294,9 @@ impl fmt::Display for Statement {
                     CopyIntoSnowflakeKind::Table | CopyIntoSnowflakeKind::Location => "COPY INTO",
                 };
                 write!(f, "{verb} {into}")?;
+                if *kind == CopyIntoSnowflakeKind::Location {
+                    write!(f, "{stage_params}")?;
+                }
                 if let Some(into_columns) = into_columns {
                     write!(f, " ({})", display_comma_separated(into_columns))?;
                 }
@@ -12304,7 +12320,10 @@ impl fmt::Display for Statement {
                     write!(f, ")")?;
                 } else if let Some(from_obj) = from_obj {
                     // Standard data load
-                    write!(f, " FROM {from_obj}{stage_params}")?;
+                    write!(f, " FROM {from_obj}")?;
+                    if *kind == CopyIntoSnowflakeKind::Table {
+                        write!(f, "{stage_params}")?;
+                    }
                     if let Some(args) = from_obj_args {
                         write!(f, " ({})", display_comma_separated(&args.args))?;
                     }
