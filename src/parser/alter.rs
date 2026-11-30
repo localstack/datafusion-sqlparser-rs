@@ -456,7 +456,11 @@ impl Parser<'_> {
             if self.parse_keywords(&[Keyword::ADD, Keyword::MFA, Keyword::METHOD, Keyword::OTP]) {
                 let count = if self.parse_keyword(Keyword::COUNT) {
                     self.expect_token(&Token::Eq)?;
-                    Some(self.parse_value()?)
+                    Some(if self.peek_token_ref().token == Token::Minus {
+                        self.parse_signed_option_value()?
+                    } else {
+                        self.parse_value()?
+                    })
                 } else {
                     None
                 };
