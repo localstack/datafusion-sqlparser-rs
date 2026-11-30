@@ -946,6 +946,11 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Does the dialect support timed account-role grants?
+    fn supports_timed_role_grants(&self) -> bool {
+        false
+    }
+
     /// Does the dialect support the `MATCH() AGAINST()` syntax?
     fn supports_match_against(&self) -> bool {
         false
