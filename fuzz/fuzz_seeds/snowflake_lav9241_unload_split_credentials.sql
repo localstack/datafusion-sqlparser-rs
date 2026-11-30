@@ -1,0 +1,1 @@
+COPY INTO 's3://bucket/' FROM t CREDENTIALS=(AWS_KEY_ID='key') CREDENTIALS=(AWS_SECRET_KEY='secret')

@@ -1,0 +1,1 @@
+COPY INTO 's3://example/unload/' FROM (SELECT 1) FILE_FORMAT=(TYPE=CSV) CREDENTIALS=(AWS_TOKEN='synthetic');
