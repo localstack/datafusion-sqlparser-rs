@@ -4837,6 +4837,11 @@ pub enum Statement {
         /// Token-rendered SQL, retaining literal values and identifier quoting.
         sql: String,
     },
+    /// Artifact repository SQL preserved for compatibility lowering in scripting bodies.
+    ArtifactRepositorySql {
+        /// Token-rendered SQL with literals and identifier quoting preserved.
+        sql: String,
+    },
     /// MCP SQL retained for compatibility validation and lowering in scripting bodies.
     McpServer {
         /// Token-rendered SQL with literals and identifier quoting preserved.
@@ -9479,6 +9484,7 @@ impl fmt::Display for Statement {
                 }
             }
             Statement::CortexSearch { sql }
+            | Statement::ArtifactRepositorySql { sql }
             | Statement::McpServer { sql }
             | Statement::NetworkPolicy { sql }
             | Statement::PostgresInstance { sql }
