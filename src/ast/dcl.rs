@@ -19,7 +19,7 @@
 //! (commonly referred to as Data Control Language, or DCL)
 
 #[cfg(not(feature = "std"))]
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 use core::fmt;
 
 #[cfg(feature = "serde")]
@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use sqlparser_derive::{Visit, VisitMut};
 
 use super::{display_comma_separated, Expr, Ident, Password, Spanned};
+use super::value::escape_single_quote_string;
 use crate::ast::{
     display_separated, CascadeOption, CurrentGrantsKind, GrantObjects, Grantee, GranteeName,
     ObjectName, Privileges, Tag,
@@ -542,6 +543,9 @@ pub struct Grant {
     pub on_account: bool,
     /// List of grantees receiving the privileges.
     pub grantees: Vec<Grantee>,
+    /// Optional expiry for a Snowflake account-role grant.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub timing: Option<RoleGrantTiming>,
     /// Whether `WITH GRANT OPTION` is present.
     pub with_grant_option: bool,
     /// Optional `AS GRANTOR` identifier.
@@ -580,6 +584,19 @@ impl fmt::Display for Grant {
             write!(f, " ON {table_prefix}{objects}")?;
         }
         write!(f, " TO {}", display_comma_separated(&self.grantees))?;
+        if let Some(timing) = &self.timing {
+            match &timing.expiry {
+                RoleGrantExpiry::Interval(interval) => {
+                    write!(f, " FOR INTERVAL '{}'", escape_single_quote_string(interval))?;
+                }
+                RoleGrantExpiry::Until(timestamp) => {
+                    write!(f, " UNTIL '{}'", escape_single_quote_string(timestamp))?;
+                }
+            }
+            if timing.reset_expiration {
+                write!(f, " RESET EXPIRATION")?;
+            }
+        }
         // Printed in the order the parser reads them, so the output re-parses.
         if self.with_grant_option {
             write!(f, " WITH GRANT OPTION")?;
@@ -595,6 +612,28 @@ impl fmt::Display for Grant {
         }
         Ok(())
     }
+}
+
+/// Timing clause of a Snowflake account-role grant.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct RoleGrantTiming {
+    /// The duration or absolute expiry.
+    pub expiry: RoleGrantExpiry,
+    /// Whether to replace the expiry of an existing grant.
+    pub reset_expiration: bool,
+}
+
+/// Expiry value in a Snowflake timed role grant.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum RoleGrantExpiry {
+    /// Relative `FOR INTERVAL` value.
+    Interval(String),
+    /// Absolute `UNTIL` value.
+    Until(String),
 }
 
 impl From<Grant> for crate::ast::Statement {

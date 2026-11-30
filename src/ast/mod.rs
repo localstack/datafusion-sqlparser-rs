@@ -60,8 +60,9 @@ pub use self::data_type::{
 pub use self::dcl::{
     AlterDatabaseRoleOperation, AlterDefaultPrivileges, AlterDefaultPrivilegesOperation,
     AlterRoleOperation, CreateRole, DefaultPrivilegesObjectType, DefaultPrivilegesOption, Grant,
-    GrantRole, ResetConfig, Revoke, RevokeRole, RoleGrantOption, RoleGrantOptionValue, RoleKeyword,
-    RoleOption, SecondaryRoles, SetConfigValue, Use,
+    GrantRole, ResetConfig, Revoke, RevokeRole, RoleGrantExpiry, RoleGrantOption,
+    RoleGrantOptionValue, RoleGrantTiming, RoleKeyword, RoleOption, SecondaryRoles, SetConfigValue,
+    Use,
 };
 pub use self::ddl::{
     AggregateArgs, AggregateModifyKind, AggregateSignature, Alignment,
