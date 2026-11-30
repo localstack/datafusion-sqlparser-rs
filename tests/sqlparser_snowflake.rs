@@ -3449,6 +3449,32 @@ fn test_copy_into_with_stage_params() {
         }
         _ => unreachable!(),
     }
+
+    for source in ["t", "(SELECT 1)"] {
+        snowflake().one_statement_parses_to(
+            &format!("COPY INTO 's3://bucket/' FROM {source} CREDENTIALS=()"),
+            &format!("COPY INTO 's3://bucket/' CREDENTIALS=() FROM {source}"),
+        );
+
+        for (first, last) in [
+            ("AWS_KEY_ID='key'", "AWS_SECRET_KEY='secret'"),
+            (
+                "AWS_ROLE='arn:aws:iam::000000000000:role/probe'",
+                "AWS_KEY_ID='key' AWS_SECRET_KEY='secret'",
+            ),
+            ("", "AWS_KEY_ID='key' AWS_SECRET_KEY='secret'"),
+            ("AWS_KEY_ID='key' AWS_SECRET_KEY='secret'", ""),
+        ] {
+            snowflake().one_statement_parses_to(
+                &format!(
+                    "COPY INTO 's3://bucket/' FROM {source} CREDENTIALS=({first}) FILE_FORMAT=(TYPE=CSV) CREDENTIALS=({last})"
+                ),
+                &format!(
+                    "COPY INTO 's3://bucket/' CREDENTIALS=({first}) CREDENTIALS=({last}) FROM {source} FILE_FORMAT=(TYPE=CSV)"
+                ),
+            );
+        }
+    }
 }
 
 #[test]
