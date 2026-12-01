@@ -3936,6 +3936,7 @@ pub fn parse_create_table(
     // accepted by Snowflake
 
     let mut plain_options = vec![];
+    let mut retention_is_null = false;
 
     loop {
         let next_token = parser.next_token();
@@ -4014,9 +4015,13 @@ pub fn parse_create_table(
                 }
                 Keyword::DATA_RETENTION_TIME_IN_DAYS => {
                     parser.expect_token(&Token::Eq)?;
-                    let data_retention_time_in_days = parser.parse_literal_uint()?;
-                    builder =
-                        builder.data_retention_time_in_days(Some(data_retention_time_in_days));
+                    retention_is_null = dynamic && !iceberg && parser.parse_keyword(Keyword::NULL);
+                    let retention = if retention_is_null {
+                        None
+                    } else {
+                        Some(parser.parse_literal_uint()?)
+                    };
+                    builder = builder.data_retention_time_in_days(retention);
                 }
                 Keyword::MAX_DATA_EXTENSION_TIME_IN_DAYS => {
                     parser.expect_token(&Token::Eq)?;
@@ -4290,6 +4295,17 @@ pub fn parse_create_table(
     };
 
     builder = builder.table_options(table_options);
+    builder.data_retention_time_in_days_null = retention_is_null
+        && !matches!(
+            (
+                &builder.query,
+                &builder.refresh_using,
+                &builder.clone,
+                &builder.like,
+                or_alter,
+            ),
+            (Some(_), None, None, None, false)
+        );
 
     // Keep the legacy missing-location error for an unconfigured managed table;
     // with an external volume, Snowflake assigns the storage location.

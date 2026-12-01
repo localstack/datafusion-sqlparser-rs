@@ -5215,6 +5215,8 @@ pub struct CreateTable {
     /// Snowflake "DATA_RETENTION_TIME_IN_DAYS" clause
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-table>
     pub data_retention_time_in_days: Option<u64>,
+    /// Explicit `NULL` retention on a dynamic table form other than ordinary `AS`.
+    pub data_retention_time_in_days_null: bool,
     /// Snowflake "MAX_DATA_EXTENSION_TIME_IN_DAYS" clause
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-table>
     pub max_data_extension_time_in_days: Option<u64>,
@@ -5700,7 +5702,9 @@ impl fmt::Display for CreateTable {
             }
         }
 
-        if let Some(data_retention_time_in_days) = self.data_retention_time_in_days {
+        if self.data_retention_time_in_days_null {
+            write!(f, " DATA_RETENTION_TIME_IN_DAYS=NULL")?;
+        } else if let Some(data_retention_time_in_days) = self.data_retention_time_in_days {
             write!(
                 f,
                 " DATA_RETENTION_TIME_IN_DAYS={data_retention_time_in_days}",
