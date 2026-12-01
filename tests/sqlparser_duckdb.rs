@@ -782,6 +782,7 @@ fn test_duckdb_union_datatype() {
             row_timestamp: Default::default(),
             change_tracking: Default::default(),
             data_retention_time_in_days: Default::default(),
+            data_retention_time_in_days_null: false,
             max_data_extension_time_in_days: Default::default(),
             default_ddl_collation: Default::default(),
             iceberg_default_ddl_collation: Default::default(),
