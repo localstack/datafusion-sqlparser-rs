@@ -7846,6 +7846,7 @@ fn parse_trigger_related_functions() {
             change_tracking: None,
             stage_file_format: None,
             data_retention_time_in_days: None,
+            data_retention_time_in_days_null: false,
             max_data_extension_time_in_days: None,
             default_ddl_collation: None,
             iceberg_default_ddl_collation: None,
