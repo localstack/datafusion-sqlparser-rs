@@ -928,6 +928,7 @@ impl Spanned for CreateTable {
             change_tracking: _,                 // bool
             stage_file_format: _,               // key-value options, no span
             data_retention_time_in_days: _,     // u64, no span
+            data_retention_time_in_days_null: _,
             max_data_extension_time_in_days: _, // u64, no span
             default_ddl_collation: _,           // string, no span
             iceberg_default_ddl_collation: _,   // string, no span
