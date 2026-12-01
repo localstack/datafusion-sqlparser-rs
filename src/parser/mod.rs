@@ -29263,18 +29263,21 @@ impl<'a> Parser<'a> {
                 // namespace unconditionally (a two-part namespace keeps the case
                 // of its quoted parts, handled above). Other options keep their
                 // bare word verbatim.
-                let single = if key.value.eq_ignore_ascii_case("DEFAULT_NAMESPACE") {
-                    word.value.to_uppercase()
+                let single = if key.value.eq_ignore_ascii_case("MFA_ENROLLMENT")
+                    && word.quote_style == Some('"')
+                    && word.value.eq_ignore_ascii_case("NULL")
+                {
+                    Value::DoubleQuotedString(word.value)
+                } else if key.value.eq_ignore_ascii_case("DEFAULT_NAMESPACE") {
+                    Value::Placeholder(word.value.to_uppercase())
                 } else if key.value.eq_ignore_ascii_case("STORAGE_INTEGRATION") {
-                    word.to_string()
+                    Value::Placeholder(word.to_string())
                 } else {
-                    word.value.clone()
+                    Value::Placeholder(word.value)
                 };
                 Ok(KeyValueOption {
                     option_name: key.value.clone(),
-                    option_value: KeyValueOptionKind::Single(
-                        Value::Placeholder(single).with_span(peeked_token.span),
-                    ),
+                    option_value: KeyValueOptionKind::Single(single.with_span(peeked_token.span)),
                 })
             }
             Token::LParen => {
