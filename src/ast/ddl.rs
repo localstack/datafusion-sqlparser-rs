@@ -2345,6 +2345,19 @@ impl fmt::Display for CreateSemanticView {
     }
 }
 
+/// A parsed, non-executable materialization predicate and its source boundaries.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct SemanticViewImmutableWhere {
+    /// Expression rendered by the parser.
+    pub expression: String,
+    /// First significant token of the expression.
+    pub first: AttachedToken,
+    /// Last significant token of the expression.
+    pub last: AttachedToken,
+}
+
 /// An operation in an `ALTER SEMANTIC VIEW` statement.
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -2383,6 +2396,8 @@ pub enum AlterSemanticViewOperation {
         refresh_modes: Vec<AttachedToken>,
         /// Opaque optional clauses between the warehouse and AS.
         options: String,
+        /// Optional immutable predicate declared before AS.
+        immutable_where: Option<SemanticViewImmutableWhere>,
         /// Referenced dimensions.
         dimensions: Vec<ObjectName>,
         /// Referenced metrics.
@@ -2463,6 +2478,7 @@ impl fmt::Display for AlterSemanticViewOperation {
                 warehouse,
                 refresh_modes,
                 options,
+                immutable_where,
                 dimensions,
                 metrics,
                 tail,
@@ -2475,6 +2491,9 @@ impl fmt::Display for AlterSemanticViewOperation {
                 }
                 if !options.is_empty() {
                     write!(f, " {options}")?;
+                }
+                if let Some(predicate) = immutable_where {
+                    write!(f, " IMMUTABLE WHERE ({})", predicate.expression)?;
                 }
                 write!(
                     f,
