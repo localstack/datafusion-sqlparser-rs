@@ -265,7 +265,7 @@ const DEFAULT_REMAINING_DEPTH: usize = 50;
 /// is an ordinary parse error rather than a dead cluster.
 ///
 /// The server process hit the same recursion first and escaped it by giving
-/// tokio workers a 16 MB stack (`crates/server/src/main.rs`). A PostgreSQL
+/// tokio workers a 16 MB stack (`crates/server-bin/src/main.rs`). A PostgreSQL
 /// backend has no such lever - its stack is the process stack, fixed by
 /// `ulimit -s` - so the bound has to live here.
 const MAX_SCRIPTING_BLOCK_DEPTH: usize = 8;
