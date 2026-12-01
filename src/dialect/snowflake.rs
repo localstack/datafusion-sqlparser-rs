@@ -5200,6 +5200,8 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
         } else if parser.parse_keyword(Keyword::VALIDATION_MODE) {
             parser.expect_token(&Token::Eq)?;
             validation_mode = Some(parser.next_token().token.to_string());
+        } else if direct_s3_unload && parser.parse_keyword(Keyword::ENCRYPTION) {
+            parse_copy_encryption(parser, &mut stage_params)?;
         } else if (kind != CopyIntoSnowflakeKind::Table || !parser.preserve_copy_load_option_groups)
             && parser.parse_keyword(Keyword::COPY_OPTIONS)
         {
@@ -5568,14 +5570,22 @@ fn parse_stage_params(
 
     // ENCRYPTION
     if parser.parse_keyword(Keyword::ENCRYPTION) {
-        parser.expect_token(&Token::Eq)?;
-        params.encryption_specified = true;
-        params
-            .encryption
-            .options
-            .extend(parser.parse_key_value_options(true, &[], false)?.options);
+        parse_copy_encryption(parser, params)?;
     }
 
+    Ok(())
+}
+
+fn parse_copy_encryption(
+    parser: &mut Parser,
+    params: &mut StageParamsObject,
+) -> Result<(), ParserError> {
+    parser.expect_token(&Token::Eq)?;
+    params.encryption_specified = true;
+    params
+        .encryption
+        .options
+        .extend(parser.parse_key_value_options(true, &[], false)?.options);
     Ok(())
 }
 
