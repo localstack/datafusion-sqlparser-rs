@@ -5050,6 +5050,9 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
             // Data unload with a query
             from_query = Some(parser.parse_query()?);
             parser.expect_token(&Token::RParen)?;
+            if matches!(into.0.first(), Some(ObjectNamePart::Identifier(ident)) if ident.value.starts_with("azure://")) {
+                parse_stage_params(parser, &mut stage_params, Some(&mut copy_options), false)?;
+            }
         }
         _ => {
             parser.prev_token();
