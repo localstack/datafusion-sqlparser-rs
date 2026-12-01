@@ -163,6 +163,8 @@ pub struct CreateTableBuilder {
     pub stage_file_format: Option<KeyValueOptions>,
     /// Optional data retention time in days.
     pub data_retention_time_in_days: Option<u64>,
+    /// Explicit `NULL` retention on a dynamic table form other than ordinary `AS`.
+    pub data_retention_time_in_days_null: bool,
     /// Optional max data extension time in days.
     pub max_data_extension_time_in_days: Option<u64>,
     /// Optional default DDL collation.
@@ -304,6 +306,7 @@ impl CreateTableBuilder {
             change_tracking: None,
             stage_file_format: None,
             data_retention_time_in_days: None,
+            data_retention_time_in_days_null: false,
             max_data_extension_time_in_days: None,
             default_ddl_collation: None,
             iceberg_default_ddl_collation: None,
@@ -840,6 +843,7 @@ impl CreateTableBuilder {
             change_tracking: self.change_tracking,
             stage_file_format: self.stage_file_format,
             data_retention_time_in_days: self.data_retention_time_in_days,
+            data_retention_time_in_days_null: self.data_retention_time_in_days_null,
             max_data_extension_time_in_days: self.max_data_extension_time_in_days,
             default_ddl_collation: self.default_ddl_collation,
             iceberg_default_ddl_collation: self.iceberg_default_ddl_collation,
@@ -959,6 +963,7 @@ impl From<CreateTable> for CreateTableBuilder {
             change_tracking: table.change_tracking,
             stage_file_format: table.stage_file_format,
             data_retention_time_in_days: table.data_retention_time_in_days,
+            data_retention_time_in_days_null: table.data_retention_time_in_days_null,
             max_data_extension_time_in_days: table.max_data_extension_time_in_days,
             default_ddl_collation: table.default_ddl_collation,
             iceberg_default_ddl_collation: table.iceberg_default_ddl_collation,
