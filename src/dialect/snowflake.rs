@@ -3936,6 +3936,7 @@ pub fn parse_create_table(
     // accepted by Snowflake
 
     let mut plain_options = vec![];
+    let mut null_max_data_extension = None;
     let mut retention_is_null = false;
 
     loop {
@@ -4025,9 +4026,14 @@ pub fn parse_create_table(
                 }
                 Keyword::MAX_DATA_EXTENSION_TIME_IN_DAYS => {
                     parser.expect_token(&Token::Eq)?;
-                    let max_data_extension_time_in_days = parser.parse_literal_uint()?;
-                    builder = builder
-                        .max_data_extension_time_in_days(Some(max_data_extension_time_in_days));
+                    let max_data_extension_time_in_days =
+                        if dynamic && !iceberg && !or_alter && parser.peek_keyword(Keyword::NULL) {
+                            null_max_data_extension = Some(parser.next_token());
+                            None
+                        } else {
+                            Some(parser.parse_literal_uint()?)
+                        };
+                    builder = builder.max_data_extension_time_in_days(max_data_extension_time_in_days);
                 }
                 Keyword::DEFAULT_DDL_COLLATION => {
                     parser.expect_token(&Token::Eq)?;
@@ -4288,6 +4294,12 @@ pub fn parse_create_table(
             }
         }
     }
+    if let Some(token) = null_max_data_extension
+        .filter(|_| builder.query.is_none() || builder.clone.is_some() || builder.like.is_some())
+    {
+        return parser.expected("literal int", token);
+    }
+
     let table_options = if !plain_options.is_empty() {
         crate::ast::CreateTableOptions::Plain(plain_options)
     } else {
