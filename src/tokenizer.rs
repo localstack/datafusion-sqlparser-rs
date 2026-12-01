@@ -955,6 +955,7 @@ pub struct Tokenizer<'a> {
     /// SQL strings See [`Tokenizer::with_unescape`] for more details.
     unescape: bool,
     hash_comments: bool,
+    literal_backtick_identifiers: bool,
 }
 
 impl<'a> Tokenizer<'a> {
@@ -980,6 +981,7 @@ impl<'a> Tokenizer<'a> {
             query,
             unescape: true,
             hash_comments: dialect.supports_hash_comment(),
+            literal_backtick_identifiers: false,
         }
     }
 
@@ -1021,6 +1023,12 @@ impl<'a> Tokenizer<'a> {
     /// Disable `#` line comments without changing the other dialect rules.
     pub fn without_hash_comments(mut self) -> Self {
         self.hash_comments = false;
+        self
+    }
+
+    /// Treat backticks as delimiters of an upper-folded name that includes them.
+    pub fn with_literal_backtick_identifiers(mut self) -> Self {
+        self.literal_backtick_identifiers = true;
         self
     }
 
@@ -1538,8 +1546,14 @@ impl<'a> Tokenizer<'a> {
                 }
                 // delimited (quoted) identifier
                 quote_start if self.dialect.is_delimited_identifier_start(ch) => {
-                    let word = self.tokenize_quoted_identifier(quote_start, chars)?;
-                    Ok(Some(Token::make_word_owned(word, Some(quote_start))))
+                    let literal_backticks = quote_start == '`' && self.literal_backtick_identifiers;
+                    let word = self.tokenize_quoted_identifier(quote_start, chars, !literal_backticks)?;
+                    let token = if literal_backticks {
+                        Token::make_word_owned(format!("`{}`", word.to_uppercase()), Some('"'))
+                    } else {
+                        Token::make_word_owned(word, Some(quote_start))
+                    };
+                    Ok(Some(token))
                 }
                 // Potentially nested delimited (quoted) identifier
                 quote_start
@@ -1562,7 +1576,7 @@ impl<'a> Tokenizer<'a> {
                     };
 
                     let Some(nested_quote_start) = nested_quote_start else {
-                        let word = self.tokenize_quoted_identifier(quote_start, chars)?;
+                        let word = self.tokenize_quoted_identifier(quote_start, chars, true)?;
                         return Ok(Some(Token::make_word_owned(word, Some(quote_start))));
                     };
 
@@ -1580,7 +1594,7 @@ impl<'a> Tokenizer<'a> {
                         );
                     }
                     word.push(nested_quote_start.into());
-                    word.push(self.tokenize_quoted_identifier(nested_quote_end, chars)?);
+                    word.push(self.tokenize_quoted_identifier(nested_quote_end, chars, true)?);
                     word.push(nested_quote_end.into());
                     peeking_take_while(chars, |ch| ch.is_whitespace());
                     if chars.peek() != Some(&quote_end) {
@@ -2414,11 +2428,12 @@ impl<'a> Tokenizer<'a> {
         &self,
         quote_start: char,
         chars: &mut State,
+        escape_doubled_quote: bool,
     ) -> Result<String, TokenizerError> {
         let error_loc = chars.location();
         chars.next(); // consume the opening quote
         let quote_end = Word::matching_end_quote(quote_start);
-        let (s, last_char) = self.parse_quoted_ident(chars, quote_end);
+        let (s, last_char) = self.parse_quoted_ident(chars, quote_end, escape_doubled_quote);
 
         if last_char == Some(quote_end) {
             Ok(s)
@@ -2892,12 +2907,17 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
-    fn parse_quoted_ident(&self, chars: &mut State, quote_end: char) -> (String, Option<char>) {
+    fn parse_quoted_ident(
+        &self,
+        chars: &mut State,
+        quote_end: char,
+        escape_doubled_quote: bool,
+    ) -> (String, Option<char>) {
         let mut last_char = None;
         let mut s = String::new();
         while let Some(ch) = chars.next() {
             if ch == quote_end {
-                if chars.peek() == Some(&quote_end) {
+                if escape_doubled_quote && chars.peek() == Some(&quote_end) {
                     chars.next();
                     s.push(ch);
                     if !self.unescape {
