@@ -47,7 +47,8 @@ use crate::ast::{
     MultiTableInsertValues, MultiTableInsertWhenClause, ObjectName, ObjectNamePart, ObjectNamePartFunction, ObjectType,
     OperateFunctionArg, ProcedureExecuteAs, Query, RefreshModeKind, RenameTableNameKind,
     RowAccessPolicy, SemanticViewClause, SemanticViewColumnAccess, SemanticViewCortexSearch,
-    SemanticViewDistinctRange, SemanticViewExpr, SemanticViewNonAdditiveDimension,
+    SemanticViewDistinctRange, SemanticViewExpr, SemanticViewImmutableWhere,
+    SemanticViewNonAdditiveDimension,
     SemanticViewRelationship, SemanticViewTable, SetExpr, ShowKeysKind, ShowObjects,
     ShowPolicyEntity, ShowSemanticElementKind, ShowStatementFilterPosition, ShowStatementOptions,
     SqlOption, Statement, StorageLifecyclePolicy, StorageSerializationPolicy, TableObject, Tag,
@@ -7646,10 +7647,32 @@ fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserErr
         let warehouse = parser.parse_identifier()?;
         let mut refresh_modes = Vec::new();
         let mut options = Vec::new();
-        let mut in_immutable_predicate = false;
+        let mut immutable_where = None;
         while !parser.parse_keyword(Keyword::AS) {
-            in_immutable_predicate |= semantic_view_materialization_immutable_where(parser);
-            if !in_immutable_predicate && parser.parse_keyword(Keyword::REFRESH_MODE) {
+            let clause_start = parser.peek_token();
+            if parser.parse_keywords(&[Keyword::IMMUTABLE, Keyword::WHERE]) {
+                if immutable_where.is_some() {
+                    return parser.expected_ref("at most one IMMUTABLE WHERE clause", &clause_start);
+                }
+                parser.expect_token(&Token::LParen)?;
+                if parser.peek_token_ref().token == Token::RParen {
+                    return parser.expected_ref(
+                        "an IMMUTABLE WHERE predicate",
+                        parser.peek_token_ref(),
+                    );
+                }
+                let first = AttachedToken(parser.peek_token());
+                let expression = parser.parse_expr()?.to_string();
+                let last = AttachedToken(parser.get_current_token().clone());
+                parser.expect_token(&Token::RParen)?;
+                immutable_where = Some(SemanticViewImmutableWhere {
+                    expression,
+                    first,
+                    last,
+                });
+                continue;
+            }
+            if immutable_where.is_none() && parser.parse_keyword(Keyword::REFRESH_MODE) {
                 refresh_modes.push(parse_semantic_view_materialization_refresh_mode(parser)?);
                 continue;
             }
@@ -7685,6 +7708,7 @@ fn parse_alter_semantic_view(parser: &mut Parser) -> Result<Statement, ParserErr
             warehouse,
             refresh_modes,
             options: options.join(" "),
+            immutable_where,
             dimensions,
             metrics,
             tail,
