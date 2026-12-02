@@ -6897,26 +6897,39 @@ impl<'a> Parser<'a> {
         if !clone {
             self.expect_keyword(Keyword::ON)?;
         }
-        let source_kind = if !clone && self.parse_keyword(Keyword::EXTERNAL) {
-            self.expect_keyword(Keyword::TABLE)?;
-            StreamSourceKind::ExternalTable
-        } else if clone || self.parse_keyword(Keyword::TABLE) {
-            StreamSourceKind::Table
-        } else if self.parse_keyword(Keyword::VIEW) {
-            StreamSourceKind::View
-        } else if self.parse_keywords(&[Keyword::DYNAMIC, Keyword::TABLE]) {
-            StreamSourceKind::DynamicTable
-        } else if self.parse_keywords(&[Keyword::EVENT, Keyword::TABLE]) {
-            StreamSourceKind::EventTable
-        } else if self.parse_keyword(Keyword::STAGE) {
-            StreamSourceKind::Stage
+        let (source_kind, source_table) = if !clone && self.parse_keyword(Keyword::DIRECTORY) {
+            if matches!(self.peek_token().token, Token::Word(_))
+                && self.peek_nth_token(1).token == Token::LParen
+            {
+                return self.expected("a directory stage reference", self.peek_nth_token(1));
+            }
+            self.expect_token(&Token::LParen)?;
+            self.expect_token(&Token::AtSign)?;
+            let stage = self.parse_object_name(false)?;
+            self.expect_token(&Token::RParen)?;
+            (StreamSourceKind::Stage, stage)
         } else {
-            return self.expected(
-                "TABLE, EXTERNAL TABLE, VIEW, DYNAMIC TABLE, EVENT TABLE, or STAGE",
-                self.peek_token(),
-            );
+            let kind = if !clone && self.parse_keyword(Keyword::EXTERNAL) {
+                self.expect_keyword(Keyword::TABLE)?;
+                StreamSourceKind::ExternalTable
+            } else if clone || self.parse_keyword(Keyword::TABLE) {
+                StreamSourceKind::Table
+            } else if self.parse_keyword(Keyword::VIEW) {
+                StreamSourceKind::View
+            } else if self.parse_keywords(&[Keyword::DYNAMIC, Keyword::TABLE]) {
+                StreamSourceKind::DynamicTable
+            } else if self.parse_keywords(&[Keyword::EVENT, Keyword::TABLE]) {
+                StreamSourceKind::EventTable
+            } else if self.parse_keyword(Keyword::STAGE) {
+                StreamSourceKind::Stage
+            } else {
+                return self.expected(
+                    "TABLE, EXTERNAL TABLE, VIEW, DYNAMIC TABLE, EVENT TABLE, STAGE, or DIRECTORY",
+                    self.peek_token(),
+                );
+            };
+            (kind, self.parse_object_name(false)?)
         };
-        let source_table = self.parse_object_name(false)?;
         let copy_grants =
             leading_copy_grants || self.parse_keywords(&[Keyword::COPY, Keyword::GRANTS]);
         // Optional `{ AT | BEFORE } ( <key> => <expr> )` clause, kept whole as
