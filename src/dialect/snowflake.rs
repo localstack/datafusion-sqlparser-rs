@@ -3950,6 +3950,7 @@ pub struct CreateTableCtasHeader {
 pub fn parse_create_table_ctas_header(
     parser: &mut Parser,
     dynamic: bool,
+    interactive: bool,
 ) -> Option<CreateTableCtasHeader> {
     let _ = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
     let table_name = parser.parse_object_name(false).ok()?;
@@ -3957,7 +3958,9 @@ pub fn parse_create_table_ctas_header(
     let mut refresh_clauses = Vec::new();
     let (_, _, query_as) = parse_create_table_clauses(
         parser,
-        CreateTableBuilder::new(table_name).dynamic(dynamic),
+        CreateTableBuilder::new(table_name)
+            .dynamic(dynamic)
+            .interactive(interactive),
         Some(&mut refresh_clauses),
         &mut None,
     )
@@ -4300,8 +4303,18 @@ fn parse_create_table_clauses(
                 }
                 Keyword::INITIALIZATION_WAREHOUSE => {
                     parser.expect_token(&Token::Eq)?;
-                    let warehouse = parser.parse_identifier()?;
-                    builder = builder.initialization_warehouse(Some(warehouse.value));
+                    let warehouse = if builder.interactive
+                        && header_only
+                        && matches!(parser.peek_token_ref().token, Token::Number(..))
+                    {
+                        parser.next_token();
+                        None
+                    } else if builder.interactive && parser.parse_keyword(Keyword::NULL) {
+                        None
+                    } else {
+                        Some(parser.parse_identifier()?.value)
+                    };
+                    builder = builder.initialization_warehouse(warehouse);
                 }
                 Keyword::SCHEDULER => {
                     parser.expect_token(&Token::Eq)?;
