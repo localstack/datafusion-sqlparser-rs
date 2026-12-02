@@ -9506,12 +9506,15 @@ fn parse_value_list_keyword(parser: &mut Parser) -> bool {
 
 /// Parse `( '<v>' [, ...] )` — the value list of a network rule. An empty
 /// `()` yields an empty vector.
-fn parse_network_rule_value_list(parser: &mut Parser) -> Result<Vec<String>, ParserError> {
+fn parse_network_rule_value_list<'a, T>(
+    parser: &mut Parser<'a>,
+    parse_value: impl FnMut(&mut Parser<'a>) -> Result<T, ParserError>,
+) -> Result<Vec<T>, ParserError> {
     parser.expect_token(&Token::LParen)?;
     if parser.consume_token(&Token::RParen) {
         return Ok(vec![]);
     }
-    let values = parser.parse_comma_separated(|p| p.parse_literal_string())?;
+    let values = parser.parse_comma_separated(parse_value)?;
     parser.expect_token(&Token::RParen)?;
     Ok(values)
 }
@@ -9526,11 +9529,13 @@ fn parse_create_network_rule(
 ) -> Result<Statement, ParserError> {
     let if_not_exists = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
     let name = parser.parse_object_name(false)?;
+    let allow_bare_null = !or_replace && !or_alter && !if_not_exists;
     let mut rule_type = None;
     let mut mode = None;
     let mut value_list = None;
+    let mut first_null = None;
     let mut comment = None;
-    loop {
+    let properties: Result<(), ParserError> = (|| loop {
         if rule_type.is_none() && parser.parse_keyword(Keyword::TYPE) {
             parser.expect_token(&Token::Eq)?;
             rule_type = Some(parser.parse_identifier()?);
@@ -9542,11 +9547,27 @@ fn parse_create_network_rule(
             comment = Some(parser.parse_comment_value()?);
         } else if value_list.is_none() && parse_value_list_keyword(parser) {
             parser.expect_token(&Token::Eq)?;
-            value_list = Some(parse_network_rule_value_list(parser)?);
+            value_list = Some(parse_network_rule_value_list(parser, |parser| {
+                let token = parser.peek_token();
+                if allow_bare_null && parser.parse_keyword(Keyword::NULL) {
+                    first_null.get_or_insert(token);
+                    Ok(None)
+                } else {
+                    parser.parse_literal_string().map(Some)
+                }
+            })?);
         } else {
-            break;
+            break Ok(());
+        }
+    })();
+    if let Some(token) = first_null {
+        if !mode.as_ref().is_some_and(|mode| {
+            mode.value.eq_ignore_ascii_case("SNOWFLAKE_MANAGED_STORAGE_VOLUME")
+        }) {
+            return parser.expected("literal string", token);
         }
     }
+    properties?;
     Ok(Statement::CreateNetworkRule {
         or_replace,
         or_alter,
@@ -9570,7 +9591,10 @@ fn parse_alter_network_rule(parser: &mut Parser) -> Result<Statement, ParserErro
         loop {
             if value_list.is_none() && parse_value_list_keyword(parser) {
                 parser.expect_token(&Token::Eq)?;
-                value_list = Some(parse_network_rule_value_list(parser)?);
+                value_list = Some(parse_network_rule_value_list(
+                    parser,
+                    Parser::parse_literal_string,
+                )?);
             } else if comment.is_none() && parser.parse_keyword(Keyword::COMMENT) {
                 parser.expect_token(&Token::Eq)?;
                 comment = Some(parser.parse_comment_value()?);
