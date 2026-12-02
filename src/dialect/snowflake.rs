@@ -68,6 +68,7 @@ use alloc::vec::Vec;
 #[cfg(not(feature = "std"))]
 use alloc::{format, vec};
 use core::cell::RefCell;
+use core::ops::Range;
 
 use super::keywords::RESERVED_FOR_IDENTIFIER;
 
@@ -3929,20 +3930,52 @@ pub fn parse_create_table(
         .hybrid(hybrid)
         .interactive(interactive)
         .hive_formats(None);
-
     let mut non_string_comment_token = None;
-    let options = parse_create_table_options(parser, builder, &mut non_string_comment_token);
-    if let (Some(token), Err(_) | Ok((_, true))) = (non_string_comment_token, &options) {
+    let options = parse_create_table_clauses(parser, builder, None, &mut non_string_comment_token);
+    if let (Some(token), Err(_) | Ok((_, true, _))) = (non_string_comment_token, &options) {
         return parser.expected("string literal", token);
     }
-    options.map(|(table, _)| table)
+    options.map(|(builder, _, _)| builder.build())
 }
 
-fn parse_create_table_options(
+/// Token indices in a Snowflake CREATE TABLE header, relative to the supplied parser.
+pub struct CreateTableCtasHeader {
+    /// From after the target name to (but not including) the CTAS AS token.
+    pub clauses: Range<usize>,
+    /// Header clauses replaced by the normalized dynamic-table options, including PARTITION BY.
+    pub refresh_clauses: Vec<Range<usize>>,
+}
+
+/// Parse from just after TABLE up to the grammar's CTAS AS, without parsing the query.
+pub fn parse_create_table_ctas_header(
+    parser: &mut Parser,
+    dynamic: bool,
+) -> Option<CreateTableCtasHeader> {
+    let _ = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
+    let table_name = parser.parse_object_name(false).ok()?;
+    let clauses_start = parser.index();
+    let mut refresh_clauses = Vec::new();
+    let (_, _, query_as) = parse_create_table_clauses(
+        parser,
+        CreateTableBuilder::new(table_name).dynamic(dynamic),
+        Some(&mut refresh_clauses),
+        &mut None,
+    )
+    .ok()?;
+    Some(CreateTableCtasHeader {
+        clauses: clauses_start..query_as?,
+        refresh_clauses,
+    })
+}
+
+fn parse_create_table_clauses(
     parser: &mut Parser,
     mut builder: CreateTableBuilder,
+    mut refresh_clauses: Option<&mut Vec<Range<usize>>>,
     non_string_comment_token: &mut Option<TokenWithSpan>,
-) -> Result<(CreateTable, bool), ParserError> {
+) -> Result<(CreateTableBuilder, bool, Option<usize>), ParserError> {
+    let header_only = refresh_clauses.is_some();
+
     // Snowflake does not enforce order of the parameters in the statement. The parser needs to
     // parse the statement in a loop.
     //
@@ -3956,6 +3989,7 @@ fn parse_create_table_options(
 
     loop {
         let next_token = parser.next_token();
+        let clause_start = parser.get_current_index();
         match &next_token.token {
             Token::Word(word) => match word.keyword {
                 Keyword::COPY => {
@@ -3963,7 +3997,16 @@ fn parse_create_table_options(
                     builder = builder.copy_grants(true);
                 }
                 Keyword::COMMENT
-                    if builder.dynamic
+                    if header_only
+                        && parser.peek_token_ref().token == Token::Eq
+                        && matches!(parser.peek_nth_token_ref(1).token, Token::Number(..)) =>
+                {
+                    parser.next_token();
+                    parser.next_token();
+                }
+                Keyword::COMMENT
+                    if !header_only
+                        && builder.dynamic
                         && !builder.or_alter
                         && !saw_clone
                         && parser.peek_token_ref().token == Token::Eq
@@ -3994,6 +4037,9 @@ fn parse_create_table_options(
                     }
                 }
                 Keyword::AS => {
+                    if header_only {
+                        return Ok((builder, saw_clone, Some(clause_start)));
+                    }
                     let query = parser.parse_query()?;
                     builder = builder.query(Some(query));
                 }
@@ -4092,6 +4138,7 @@ fn parse_create_table_options(
                 }
                 // WITH is optional, we just verify that next token is one of the expected ones and
                 // fallback to the default match statement
+                Keyword::WITH if header_only && parser.peek_keyword(Keyword::JOIN) => {}
                 Keyword::WITH => {
                     parser.expect_one_of_keywords(&[
                         Keyword::AGGREGATION,
@@ -4128,6 +4175,17 @@ fn parse_create_table_options(
 
                     builder =
                         builder.with_row_access_policy(Some(RowAccessPolicy::new(policy, columns)))
+                }
+                Keyword::JOIN if header_only => {
+                    parser.expect_keyword_is(Keyword::POLICY)?;
+                    parser.parse_object_name(false)?;
+                    if matches!(&parser.peek_token_ref().token, Token::Word(word)
+                        if word.quote_style.is_none() && word.value.eq_ignore_ascii_case("ALLOWED"))
+                    {
+                        parser.next_token();
+                        parser.expect_keywords(&[Keyword::JOIN, Keyword::KEYS])?;
+                        parser.parse_parenthesized_column_list(IsOptional::Mandatory, true)?;
+                    }
                 }
                 Keyword::STORAGE => {
                     parser.expect_keywords(&[Keyword::LIFECYCLE, Keyword::POLICY])?;
@@ -4208,6 +4266,14 @@ fn parse_create_table_options(
                 }
                 Keyword::IF if parser.parse_keywords(&[Keyword::NOT, Keyword::EXISTS]) => {
                     builder = builder.if_not_exists(true);
+                }
+                Keyword::TARGET_LAG
+                    if header_only
+                        && parser.peek_token_ref().token == Token::Eq
+                        && matches!(parser.peek_nth_token_ref(1).token, Token::Number(..)) =>
+                {
+                    parser.next_token();
+                    parser.next_token();
                 }
                 Keyword::TARGET_LAG | Keyword::LAG => {
                     parser.expect_token(&Token::Eq)?;
@@ -4338,6 +4404,15 @@ fn parse_create_table_options(
                 return parser.expected("end of statement", next_token);
             }
         }
+        if let Some(refresh_clauses) = refresh_clauses.as_deref_mut() {
+            if matches!(&next_token.token, Token::Word(word) if matches!(word.keyword,
+                Keyword::TARGET_LAG | Keyword::LAG | Keyword::WAREHOUSE
+                | Keyword::INITIALIZATION_WAREHOUSE | Keyword::REFRESH_MODE
+                | Keyword::INITIALIZE | Keyword::SCHEDULER | Keyword::PARTITION))
+            {
+                refresh_clauses.push(clause_start..parser.index());
+            }
+        }
     }
     if let Some(token) = null_max_data_extension
         .filter(|_| builder.query.is_none() || builder.clone.is_some() || builder.like.is_some())
@@ -4385,7 +4460,7 @@ fn parse_create_table_options(
         ));
     }
 
-    Ok((builder.build(), saw_clone))
+    Ok((builder, saw_clone, None))
 }
 
 fn parse_refresh_using(parser: &mut Parser) -> Result<Box<Query>, ParserError> {

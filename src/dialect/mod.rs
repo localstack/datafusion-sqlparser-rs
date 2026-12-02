@@ -52,6 +52,7 @@ pub use self::oracle::OracleDialect;
 pub use self::postgresql::PostgreSqlDialect;
 pub use self::redshift::RedshiftSqlDialect;
 pub use self::snowflake::parse_snowflake_stage_name;
+pub use self::snowflake::{parse_create_table_ctas_header, CreateTableCtasHeader};
 pub use self::snowflake::{join_policy_statement, JoinPolicyStatement};
 pub use self::snowflake::{privacy_policy_statement, PrivacyPolicyStatement};
 pub use self::snowflake::SnowflakeDialect;
