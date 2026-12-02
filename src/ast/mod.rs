@@ -5519,6 +5519,8 @@ pub enum Statement {
         /// `None` means the clause was omitted, which Snowflake treats as
         /// owner's rights — i.e. absent is equivalent to `Some(Owner)`.
         execute_as: Option<ProcedureExecuteAs>,
+        /// Logging overrides declared by Snowflake CREATE OR ALTER PROCEDURE.
+        logging_parameters: Vec<SqlOption>,
         /// Procedure body.
         body: CreateProcedureBody,
     },
@@ -9063,6 +9065,7 @@ impl fmt::Display for Statement {
                 called_on_null,
                 behavior,
                 execute_as,
+                logging_parameters,
                 body,
             } => {
                 let modifier = if *or_alter {
@@ -9103,6 +9106,9 @@ impl fmt::Display for Statement {
                     write!(f, " {behavior}")?;
                 }
 
+                for parameter in logging_parameters {
+                    write!(f, " {parameter}")?;
+                }
                 if let Some(execute_as) = execute_as {
                     write!(f, " EXECUTE AS {execute_as}")?;
                 }
