@@ -28374,6 +28374,16 @@ impl<'a> Parser<'a> {
             None
         };
 
+        let supports_logging = or_alter
+            && dialect_of!(self is SnowflakeDialect)
+            && language.as_ref().is_none_or(|language| language.value.eq_ignore_ascii_case("SQL"));
+        let mut logging_parameters = Vec::new();
+        if supports_logging {
+            while let Some(parameter) = self.parse_optional_procedure_logging_parameter()? {
+                logging_parameters.push(parameter);
+            }
+        }
+
         // Snowflake's `EXECUTE AS { CALLER | OWNER }` rights clause sits among
         // the create options before the body `AS`. Only the two-keyword
         // `EXECUTE AS` sequence is the rights clause; a standalone `AS`
@@ -28431,8 +28441,22 @@ impl<'a> Parser<'a> {
             called_on_null,
             behavior,
             execute_as,
+            logging_parameters,
             body,
         })
+    }
+
+    /// Parse a logging assignment in a Snowflake procedure header.
+    pub fn parse_optional_procedure_logging_parameter(
+        &mut self,
+    ) -> Result<Option<SqlOption>, ParserError> {
+        if !matches!(&self.peek_token_ref().token, Token::Word(word)
+            if word.quote_style.is_none()
+                && (word.keyword == Keyword::LOG_LEVEL || word.value.eq_ignore_ascii_case("TRACE_LEVEL")))
+        {
+            return Ok(None);
+        }
+        self.parse_snowflake_function_property().map(Some)
     }
 
     /// Parse a stored-procedure body following the `AS` keyword.
