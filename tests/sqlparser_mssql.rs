@@ -140,6 +140,7 @@ fn parse_create_procedure() {
             copy_grants: false,
             returns: None,
             return_not_null: false,
+            logging_parameters: vec![],
             body: CreateProcedureBody::As(ConditionalStatements::BeginEnd(BeginEndStatements {
                 begin_token: AttachedToken::empty(),
                 statements: vec![Statement::Query(Box::new(Query {
