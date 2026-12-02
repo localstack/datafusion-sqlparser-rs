@@ -1555,6 +1555,53 @@ fn parse_sf_dollar_quoted_literal_string() {
 
 #[test]
 fn parse_create_dynamic_table() {
+    for prefix in ["CREATE DYNAMIC TABLE", "CREATE DYNAMIC ICEBERG TABLE"] {
+        for (value, unexpected) in [
+            ("42 + CLONE src", "42"),
+            ("CLONE src", "CLONE"),
+            ("42 CLONE src", "42"),
+            ("NULL CLONE src", "NULL"),
+        ] {
+            let before_value = format!("{prefix} dst COMMENT = ");
+            let sql = format!("{before_value}{value}");
+            let err = Parser::parse_sql(&SnowflakeDialect {}, &sql).unwrap_err();
+            assert_eq!(
+                err,
+                ParserError::ParserError(format!(
+                    "Expected: string literal, found: {unexpected} at Line: 1, Column: {}",
+                    before_value.len() + 1
+                )),
+                "{sql}"
+            );
+        }
+    }
+    for prefix in ["CREATE DYNAMIC TABLE", "CREATE DYNAMIC ICEBERG TABLE"] {
+        for (before_value, value, unexpected) in [
+            ("dst COMMENT = ", "NULL(42) CLONE src", "NULL"),
+            ("dst COMMENT = ", "42 COPY CLONE src", "42"),
+            ("dst COMMENT = ", "42, + CLONE src", "42"),
+            (
+                "dst COMMENT = ",
+                "42 TARGET_LAG = DOWNSTREAM + CLONE src",
+                "42",
+            ),
+            ("dst COMMENT = ", "NULL COMMENT = 42 CLONE src", "NULL"),
+            ("dst COMMENT = ", "42 AS SELECT * FROM", "42"),
+            ("dst COMMENT = ", "42 CLONE", "42"),
+            ("dst CLONE src COMMENT = ", "NULL(42)", "NULL"),
+            ("dst CLONE src COMMENT = ", "42 COPY", "42"),
+        ] {
+            let sql = format!("{prefix} {before_value}{value}");
+            assert_eq!(
+                Parser::parse_sql(&SnowflakeDialect {}, &sql).unwrap_err(),
+                ParserError::ParserError(format!(
+                    "Expected: string literal, found: {unexpected} at Line: 1, Column: {}",
+                    prefix.len() + before_value.len() + 2
+                )),
+                "{sql}"
+            );
+        }
+    }
     snowflake().verified_stmt(r#"CREATE OR REPLACE DYNAMIC TABLE my_dynamic_table TARGET_LAG='20 minutes' WAREHOUSE=mywh AS SELECT product_id, product_name FROM staging_table"#);
     snowflake().verified_stmt(concat!(
         "CREATE DYNAMIC ICEBERG TABLE my_dynamic_table (date TIMESTAMP_NTZ, id NUMBER, content STRING)",
