@@ -1447,6 +1447,7 @@ impl SnowflakeDialect {
                 parser.prev_token();
             }
 
+            let read_only = parser.peek_keywords(&[Keyword::READ, Keyword::ONLY, Keyword::TABLE]);
             if parser.parse_keyword(Keyword::STAGE) {
                 // OK - this is CREATE STAGE statement
                 return Some(parse_create_stage(or_replace, or_alter, temporary, parser));
@@ -1467,8 +1468,11 @@ impl SnowflakeDialect {
                         .parse_create_view(or_alter, or_replace, temporary || volatile, None)
                         .map(Into::into),
                 );
-            } else if parser.parse_keyword(Keyword::TABLE) {
-                if !(or_alter
+            } else if parser.parse_keyword(Keyword::TABLE)
+                || parser.parse_keywords(&[Keyword::READ, Keyword::ONLY, Keyword::TABLE])
+            {
+                if !(read_only
+                    || or_alter
                     || global.is_some()
                     || temporary
                     || volatile
@@ -1499,7 +1503,10 @@ impl SnowflakeDialect {
                         interactive,
                         parser,
                     )
-                    .map(Into::into),
+                    .map(|mut table| {
+                        table.read_only = read_only;
+                        table.into()
+                    }),
                 );
             } else if parser.parse_keyword(Keyword::DATABASE) {
                 if parser.parse_keyword(Keyword::ROLE) {
