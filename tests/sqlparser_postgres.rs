@@ -7778,6 +7778,7 @@ fn parse_trigger_related_functions() {
             for_values: None,
             of_type: None,
             copy_grants: false,
+            copy_grants_from_metadata_list: false,
             enable_schema_evolution: None,
             error_logging: None,
             row_timestamp: None,
