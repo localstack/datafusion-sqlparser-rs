@@ -37,8 +37,8 @@ use crate::ast::{
     BackupPolicyPhase, BackupSetTargetKind, CatalogRestAuthentication, CatalogRestConfig,
     CatalogSource, CatalogSyncNamespaceMode, CatalogTableFormat, ColumnOption, ColumnPolicy,
     ColumnPolicyProperty, ContactEntry, CopyIntoSnowflakeKind, CreateFunction, CreateFunctionBody,
-    CreateSemanticView, CreateTable, CreateTableLikeKind, DollarQuotedString, DynamicTableStartAt,
-    Expr, ExternalAccessAllowedList, ExternalFunctionCompression, ExternalFunctionHeader,
+    CreateSemanticView, CreateTable, CreateTableCopyKind, CreateTableLikeKind, DollarQuotedString,
+    DynamicTableStartAt, Expr, ExternalAccessAllowedList, ExternalFunctionCompression, ExternalFunctionHeader,
     ExternalFunctionParams, ExternalTablePartitionColumn, ExternalVolumeEncryption,
     ExternalVolumeStorageLocation, FunctionArg, FunctionArgExpr, FunctionBehavior, FunctionCalledOnNull, FunctionReturnType,
     GeneratedAs, Ident, IdentityParameters, IdentityProperty, IdentityPropertyFormatKind,
@@ -4035,30 +4035,41 @@ fn parse_create_table_clauses(
         }
         match &next_token.token {
             Token::Word(word) => match word.keyword {
-                Keyword::COPY => {
-                    if !builder.iceberg
-                        && !builder.dynamic
-                        && !builder.hybrid
-                        && !builder.interactive
-                        && builder.query.is_none()
-                        && parser.consume_token(&Token::Eq)
+                Keyword::COPY if parser.peek_token_ref().token == Token::Eq => {
+                    if builder.dynamic
+                        || builder.iceberg
+                        || builder.hybrid
+                        || builder.interactive
+                        || !builder.copy_metadata.is_empty()
                     {
-                        if builder.copy_comments {
-                            return parser.expected("a single COPY list", next_token);
-                        }
-                        parser.expect_token(&Token::LParen)?;
-                        let member = parser.next_token();
-                        if !matches!(&member.token, Token::Word(word)
-                            if word.quote_style.is_none() && word.value.eq_ignore_ascii_case("COMMENTS"))
-                        {
-                            return parser.expected("COMMENTS", member);
-                        }
-                        parser.expect_token(&Token::RParen)?;
-                        builder.copy_comments = true;
-                    } else {
-                        parser.expect_keyword_is(Keyword::GRANTS)?;
-                        builder = builder.copy_grants(true);
+                        return parser.expected("COPY GRANTS", next_token);
                     }
+                    parser.expect_token(&Token::Eq)?;
+                    parser.expect_token(&Token::LParen)?;
+                    loop {
+                        let member = parser.next_token();
+                        let Token::Word(word) = &member.token else {
+                            return parser.expected("COMMENTS, TAGS or GRANTS", member);
+                        };
+                        if word.quote_style.is_some() {
+                            return parser.expected("COMMENTS, TAGS or GRANTS", member);
+                        }
+                        let kind = match word.value.to_ascii_uppercase().as_str() {
+                            "COMMENTS" => CreateTableCopyKind::Comments,
+                            "TAGS" => CreateTableCopyKind::Tags,
+                            "GRANTS" => CreateTableCopyKind::Grants,
+                            _ => return parser.expected("COMMENTS, TAGS or GRANTS", member),
+                        };
+                        builder.copy_metadata.push(kind);
+                        if !parser.consume_token(&Token::Comma) {
+                            break;
+                        }
+                    }
+                    parser.expect_token(&Token::RParen)?;
+                }
+                Keyword::COPY => {
+                    parser.expect_keyword_is(Keyword::GRANTS)?;
+                    builder = builder.copy_grants(true);
                 }
                 Keyword::COMMENT
                     if header_only
@@ -4519,7 +4530,7 @@ fn parse_create_table_clauses(
             }
         }
     }
-    if builder.copy_comments {
+    if !builder.copy_metadata.is_empty() {
         if let Some(error) = clone_source_error {
             return Err(error);
         }
