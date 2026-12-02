@@ -9527,6 +9527,7 @@ fn parse_create_view() {
             name_before_not_exists: _,
             secure: _,
             copy_grants: _,
+            interactive: _,
         }) => {
             assert_eq!(or_alter, false);
             assert_eq!("myschema.myview", name.to_string());
@@ -9646,6 +9647,7 @@ fn parse_create_view_temporary() {
             name_before_not_exists: _,
             secure: _,
             copy_grants: _,
+            interactive: _,
         }) => {
             assert_eq!(or_alter, false);
             assert_eq!("myschema.myview", name.to_string());
@@ -9688,6 +9690,7 @@ fn parse_create_or_replace_view() {
             name_before_not_exists: _,
             secure: _,
             copy_grants: _,
+            interactive: _,
         }) => {
             assert_eq!(or_alter, false);
             assert_eq!("v", name.to_string());
@@ -9734,6 +9737,7 @@ fn parse_create_or_replace_materialized_view() {
             name_before_not_exists: _,
             secure: _,
             copy_grants: _,
+            interactive: _,
         }) => {
             assert_eq!(or_alter, false);
             assert_eq!("v", name.to_string());
@@ -9751,6 +9755,62 @@ fn parse_create_or_replace_materialized_view() {
             assert!(params.is_none());
         }
         _ => unreachable!(),
+    }
+
+    let snowflake = TestedDialects::new(vec![Box::new(SnowflakeDialect {})]);
+    for (prefix, replace, secure) in [
+        ("CREATE", false, false),
+        ("CREATE SECURE", false, true),
+        ("CREATE OR REPLACE", true, false),
+        ("CREATE OR REPLACE SECURE", true, true),
+    ] {
+        let sql = format!("{prefix} INTERACTIVE MATERIALIZED VIEW v AS SELECT 1");
+        assert_matches!(
+            snowflake.verified_stmt(&sql),
+            Statement::CreateView(CreateView {
+                interactive: true,
+                materialized: true,
+                or_replace,
+                secure: actual_secure,
+                ..
+            }) if or_replace == replace && actual_secure == secure
+        );
+    }
+
+    for prefix in ["CREATE", "CREATE OR REPLACE"] {
+        for modifier in [
+            "OR ALTER",
+            "LOCAL",
+            "GLOBAL",
+            "TRANSIENT",
+            "TEMP",
+            "TEMPORARY",
+            "SCOPED TEMP",
+            "SCOPED TEMPORARY",
+            "VOLATILE",
+            "ALGORITHM = MERGE",
+            "DEFINER = owner",
+            "SQL SECURITY INVOKER",
+        ] {
+            for (secure, next_token) in [("", "INTERACTIVE"), ("SECURE ", "SECURE")] {
+                let sql = format!("{prefix} {modifier} {secure}INTERACTIVE MATERIALIZED VIEW v AS SELECT 1");
+                let (expected, found) = if matches!(modifier, "LOCAL" | "GLOBAL") {
+                    ("an SQL statement", if prefix == "CREATE" { modifier } else { "OR" })
+                } else if prefix == "CREATE OR REPLACE" {
+                    (
+                        "[EXTERNAL] TABLE or [MATERIALIZED] VIEW or FUNCTION or AGGREGATE or SCHEMA or WAREHOUSE or TASK or PROCEDURE or ROLE or SEQUENCE after CREATE OR REPLACE",
+                        next_token,
+                    )
+                } else {
+                    ("an object type after CREATE", next_token)
+                };
+                assert_eq!(
+                    snowflake.parse_sql_statements(&sql),
+                    Err(ParserError::ParserError(format!("Expected: {expected}, found: {found}"))),
+                    "{sql}"
+                );
+            }
+        }
     }
 }
 
@@ -9776,6 +9836,7 @@ fn parse_create_materialized_view() {
             name_before_not_exists: _,
             secure: _,
             copy_grants: _,
+            interactive: _,
         }) => {
             assert_eq!(or_alter, false);
             assert_eq!("myschema.myview", name.to_string());
@@ -9818,6 +9879,7 @@ fn parse_create_materialized_view_with_cluster_by() {
             name_before_not_exists: _,
             secure: _,
             copy_grants: _,
+            interactive: _,
         }) => {
             assert_eq!(or_alter, false);
             assert_eq!("myschema.myview", name.to_string());
