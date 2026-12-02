@@ -4803,7 +4803,7 @@ pub fn parse_create_stage(
         file_format,
         copy_options,
         comment,
-    } = parse_stage_properties(parser)?;
+    } = parse_stage_properties(parser, !or_replace && !or_alter && !if_not_exists && !temporary)?;
 
     // Trailing `[WITH] TAG (<t> = '<v>' [, ...])`. The property loop above
     // breaks on either keyword, so the clause is naturally trailing-only.
@@ -4853,7 +4853,10 @@ struct StageProperties {
 /// Snowflake accepts these groups in any order (e.g. `FILE_FORMAT = (...) URL =
 /// '...'`), so the groups are matched in a loop until none remains rather than
 /// in a fixed sequence. Each group may appear at most once.
-fn parse_stage_properties(parser: &mut Parser) -> Result<StageProperties, ParserError> {
+fn parse_stage_properties(
+    parser: &mut Parser,
+    preserve_enclosure_quotes: bool,
+) -> Result<StageProperties, ParserError> {
     let empty_options = || KeyValueOptions {
         options: vec![],
         delimiter: KeyValueOptionsDelimiter::Space,
@@ -4919,7 +4922,12 @@ fn parse_stage_properties(parser: &mut Parser) -> Result<StageProperties, Parser
         } else if file_format.is_empty() && parser.parse_keyword(Keyword::FILE_FORMAT) {
             parser.expect_token(&Token::Eq)?;
             if parser.peek_token().token == Token::LParen {
-                file_format = parser.parse_key_value_options(true, &[], false)?.options;
+                file_format = if preserve_enclosure_quotes {
+                    parser.parse_create_stage_file_format_options()?
+                } else {
+                    parser.parse_key_value_options(true, &[], false)?
+                }
+                .options;
             } else {
                 // Shorthand `FILE_FORMAT = '<name>'` / `FILE_FORMAT = <ident>`
                 // is sugar for `FILE_FORMAT = (FORMAT_NAME = <name>)` —
@@ -5079,7 +5087,7 @@ fn parse_alter_stage(parser: &mut Parser) -> Result<Statement, ParserError> {
             file_format,
             copy_options,
             comment,
-        } = parse_stage_properties(parser)?;
+        } = parse_stage_properties(parser, false)?;
         AlterStageOperation::Set {
             stage_params,
             directory_table_params,
