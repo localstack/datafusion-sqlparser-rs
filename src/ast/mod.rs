@@ -7169,8 +7169,9 @@ pub enum Statement {
         /// Optional `MODE = <m>` (e.g. `INGRESS`, `EGRESS`).
         mode: Option<Ident>,
         /// Optional `VALUE_LIST = ( '<v>' [, ...] )`. `Some(vec![])` for an
-        /// explicit empty list `()`; `None` when the clause is omitted.
-        value_list: Option<Vec<String>>,
+        /// explicit empty list `()`; `None` when the clause is omitted. A
+        /// `None` entry represents SQL `NULL`.
+        value_list: Option<Vec<Option<String>>>,
         /// Optional `COMMENT = '<comment>'`.
         comment: Option<String>,
     },
@@ -11626,7 +11627,11 @@ impl fmt::Display for Statement {
                         if i > 0 {
                             write!(f, ", ")?;
                         }
-                        write!(f, "'{}'", value::escape_single_quote_string(v))?;
+                        if let Some(entry) = v {
+                            write!(f, "'{}'", value::escape_single_quote_string(entry))?;
+                        } else {
+                            write!(f, "NULL")?;
+                        }
                     }
                     write!(f, ")")?;
                 }
