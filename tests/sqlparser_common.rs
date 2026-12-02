@@ -23043,6 +23043,9 @@ fn parse_grant_role() {
     );
 
     all_dialects().verified_stmt("GRANT bypasser TO anon");
+    for sql in ["GRANT plan TO anon", "GRANT select, plan TO anon"] {
+        assert_matches!(all_dialects().verified_stmt(sql), Statement::GrantRole(_));
+    }
     assert_eq!(
         all_dialects()
             .parse_sql_statements("GRANT bypasser ON t TO anon")
@@ -23181,6 +23184,15 @@ fn parse_revoke_role() {
 
     all_dialects().verified_stmt("REVOKE bypasser FROM anon RESTRICT");
     all_dialects().verified_stmt("REVOKE bypasser FROM anon");
+    assert_matches!(
+        all_dialects().verified_stmt("REVOKE plan FROM anon"),
+        Statement::RevokeRole(_)
+    );
+    assert_matches!(
+        TestedDialects::new(vec![Box::new(SnowflakeDialect {})])
+            .verified_stmt("REVOKE plan, select FROM anon"),
+        Statement::RevokeRole(_)
+    );
 
     assert_eq!(
         all_dialects()
