@@ -24467,6 +24467,13 @@ impl<'a> Parser<'a> {
             }
         } else {
             let actions = self.parse_actions_list()?;
+            if !self.peek_keyword(Keyword::ON)
+                && actions.iter().any(
+                    |action| matches!(action, Action::SnowflakePrivilege(name) if name == "PLAN"),
+                )
+            {
+                return self.expected_ref("ON", self.peek_token_ref());
+            }
             Privileges::Actions(actions)
         };
         Ok((privileges, caller))
@@ -25051,6 +25058,7 @@ impl<'a> Parser<'a> {
             "EMBED",
             "DEVELOP",
             "INSTALL",
+            "PLAN",
         ] {
             if parse_words(self, &privilege.split_whitespace().collect::<Vec<_>>()) {
                 return Ok(Action::SnowflakePrivilege(privilege.to_string()));
