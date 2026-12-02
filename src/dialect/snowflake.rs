@@ -1063,6 +1063,20 @@ impl SnowflakeDialect {
             // possibly CREATE STAGE
             //[ OR  REPLACE ] | [ OR ALTER ]
             let or_replace = parser.parse_keywords(&[Keyword::OR, Keyword::REPLACE]);
+            if parser.peek_keywords(&[Keyword::INTERACTIVE, Keyword::MATERIALIZED, Keyword::VIEW])
+                || parser.peek_keywords(&[
+                    Keyword::SECURE,
+                    Keyword::INTERACTIVE,
+                    Keyword::MATERIALIZED,
+                    Keyword::VIEW,
+                ])
+            {
+                return Some(
+                    parser
+                        .parse_create_view(false, or_replace, false, None)
+                        .map(Into::into),
+                );
+            }
             let or_alter = parser.parse_keywords(&[Keyword::OR, Keyword::ALTER]);
 
             // CREATE [OR REPLACE] [SECURE] EXTERNAL FUNCTION
