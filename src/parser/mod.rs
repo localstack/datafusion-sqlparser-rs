@@ -16003,7 +16003,7 @@ impl<'a> Parser<'a> {
             } else {
                 let options_start = self.index;
                 let (mut options, quoted_property_names) =
-                    self.parse_key_value_options_with_names(false, &[], false)?;
+                    self.parse_key_value_options_with_names(false, &[], false, false)?;
                 for option in &mut options.options {
                     if !option.option_name.eq_ignore_ascii_case("LOG_EVENT_LEVEL") {
                         continue;
@@ -29047,7 +29047,14 @@ impl<'a> Parser<'a> {
         end_words: &[Keyword],
         optional_equals: bool,
     ) -> Result<KeyValueOptions, ParserError> {
-        self.parse_key_value_options_with_names(parenthesized, end_words, optional_equals)
+        self.parse_key_value_options_with_names(parenthesized, end_words, optional_equals, false)
+            .map(|(options, _)| options)
+    }
+
+    pub(crate) fn parse_create_stage_file_format_options(
+        &mut self,
+    ) -> Result<KeyValueOptions, ParserError> {
+        self.parse_key_value_options_with_names(true, &[], false, true)
             .map(|(options, _)| options)
     }
 
@@ -29056,6 +29063,7 @@ impl<'a> Parser<'a> {
         parenthesized: bool,
         end_words: &[Keyword],
         optional_equals: bool,
+        preserve_enclosure_quotes: bool,
     ) -> Result<(KeyValueOptions, Vec<bool>), ParserError> {
         let mut options: Vec<KeyValueOption> = Vec::new();
         let mut names = Vec::new();
@@ -29083,7 +29091,11 @@ impl<'a> Parser<'a> {
                 }
                 Token::Word(w) if !end_words.contains(&w.keyword) => {
                     names.push(w.quote_style.is_some());
-                    options.push(self.parse_key_value_option(&w, optional_equals)?)
+                    options.push(self.parse_key_value_option_inner(
+                        &w,
+                        optional_equals,
+                        preserve_enclosure_quotes,
+                    )?)
                 }
                 Token::SingleQuotedString(value) => {
                     names.push(true);
@@ -29092,7 +29104,11 @@ impl<'a> Parser<'a> {
                         quote_style: Some('\''),
                         keyword: Keyword::NoKeyword,
                     };
-                    options.push(self.parse_key_value_option(&key, optional_equals)?);
+                    options.push(self.parse_key_value_option_inner(
+                        &key,
+                        optional_equals,
+                        preserve_enclosure_quotes,
+                    )?);
                 }
                 Token::Word(w) if end_words.contains(&w.keyword) => {
                     self.prev_token();
@@ -29118,6 +29134,15 @@ impl<'a> Parser<'a> {
         &mut self,
         key: &Word,
         optional_equals: bool,
+    ) -> Result<KeyValueOption, ParserError> {
+        self.parse_key_value_option_inner(key, optional_equals, false)
+    }
+
+    fn parse_key_value_option_inner(
+        &mut self,
+        key: &Word,
+        optional_equals: bool,
+        preserve_enclosure_quotes: bool,
     ) -> Result<KeyValueOption, ParserError> {
         if optional_equals {
             let _ = self.consume_token(&Token::Eq);
@@ -29242,9 +29267,13 @@ impl<'a> Parser<'a> {
                 // namespace unconditionally (a two-part namespace keeps the case
                 // of its quoted parts, handled above). Other options keep their
                 // bare word verbatim.
-                let single = if key.value.eq_ignore_ascii_case("MFA_ENROLLMENT")
-                    && word.quote_style == Some('"')
-                    && word.value.eq_ignore_ascii_case("NULL")
+                let single = if word.quote_style == Some('"')
+                    && ((key.value.eq_ignore_ascii_case("MFA_ENROLLMENT")
+                        && word.value.eq_ignore_ascii_case("NULL"))
+                        || (preserve_enclosure_quotes
+                            && key.value.eq_ignore_ascii_case("FIELD_OPTIONALLY_ENCLOSED_BY")
+                            && (word.value.eq_ignore_ascii_case("NULL")
+                                || word.value.eq_ignore_ascii_case("NONE"))))
                 {
                     Value::DoubleQuotedString(word.value)
                 } else if key.value.eq_ignore_ascii_case("DEFAULT_NAMESPACE") {
