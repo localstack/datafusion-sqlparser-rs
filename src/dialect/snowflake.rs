@@ -3930,8 +3930,29 @@ pub fn parse_create_table(
         .hybrid(hybrid)
         .interactive(interactive)
         .hive_formats(None);
+    let plain_dynamic = dynamic
+        && !(or_replace
+            || or_alter
+            || global.is_some()
+            || temporary
+            || scoped
+            || volatile
+            || transient
+            || iceberg
+            || hybrid
+            || interactive);
+    let mut deferred_lag_error = None;
     let mut non_string_comment_token = None;
-    let options = parse_create_table_clauses(parser, builder, None, &mut non_string_comment_token);
+    let options = parse_create_table_clauses(
+        parser,
+        builder,
+        None,
+        &mut non_string_comment_token,
+        plain_dynamic.then_some(&mut deferred_lag_error),
+    );
+    if let Some(error) = deferred_lag_error {
+        return Err(error);
+    }
     if let (Some(token), Err(_) | Ok((_, true, _))) = (non_string_comment_token, &options) {
         return parser.expected("string literal", token);
     }
@@ -3963,6 +3984,7 @@ pub fn parse_create_table_ctas_header(
             .interactive(interactive),
         Some(&mut refresh_clauses),
         &mut None,
+        None,
     )
     .ok()?;
     Some(CreateTableCtasHeader {
@@ -3976,6 +3998,7 @@ fn parse_create_table_clauses(
     mut builder: CreateTableBuilder,
     mut refresh_clauses: Option<&mut Vec<Range<usize>>>,
     non_string_comment_token: &mut Option<TokenWithSpan>,
+    mut deferred_lag_error: Option<&mut Option<ParserError>>,
 ) -> Result<(CreateTableBuilder, bool, Option<usize>), ParserError> {
     let header_only = refresh_clauses.is_some();
 
@@ -3987,6 +4010,7 @@ fn parse_create_table_clauses(
 
     let mut plain_options = vec![];
     let mut saw_clone = false;
+    let mut bare_scheduler_enable = false;
     let mut null_max_data_extension = None;
     let mut retention_is_null = false;
 
@@ -4292,7 +4316,18 @@ fn parse_create_table_clauses(
                     let target_lag = if parser.parse_keyword(Keyword::DOWNSTREAM) {
                         "DOWNSTREAM".to_string()
                     } else {
-                        parser.parse_literal_string()?
+                        let defer = deferred_lag_error.as_deref_mut().filter(|_| {
+                            !builder.if_not_exists
+                                && word.keyword == Keyword::TARGET_LAG
+                                && parser.peek_keyword(Keyword::NULL)
+                        });
+                        match (parser.parse_literal_string(), defer) {
+                            (Err(error), Some(slot)) => {
+                                slot.get_or_insert(error);
+                                continue;
+                            }
+                            (literal, _) => literal?,
+                        }
                     };
                     builder = builder.target_lag(Some(target_lag));
                 }
@@ -4321,6 +4356,8 @@ fn parse_create_table_clauses(
                     // SCHEDULER accepts a quoted string ('DISABLE') or a bare
                     // keyword (the GET_DDL spelling, e.g. DISABLE).
                     let value_token = parser.next_token();
+                    bare_scheduler_enable = matches!(&value_token.token, Token::Word(word)
+                        if word.quote_style.is_none() && word.value.eq_ignore_ascii_case("ENABLE"));
                     let scheduler = match &value_token.token {
                         Token::SingleQuotedString(s) => s.clone(),
                         Token::Word(w) => w.value.clone(),
@@ -4438,6 +4475,20 @@ fn parse_create_table_clauses(
         .filter(|_| builder.query.is_none() || builder.clone.is_some() || builder.like.is_some())
     {
         return parser.expected("literal int", token);
+    }
+
+    if bare_scheduler_enable
+        && !builder.if_not_exists
+        && !saw_clone
+        && builder.like.is_none()
+        && builder.refresh_using.is_none()
+        && builder
+            .query
+            .as_ref()
+            .is_some_and(|query| query.body.as_select().is_some())
+        && deferred_lag_error.is_some_and(|error| error.take().is_some())
+    {
+        builder = builder.target_lag(Some("null".to_string()));
     }
 
     let table_options = if !plain_options.is_empty() {
