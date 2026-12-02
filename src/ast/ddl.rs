@@ -5085,6 +5085,29 @@ impl fmt::Display for VirtualTableModuleArgument {
     }
 }
 
+/// A member of the Snowflake CREATE TABLE `COPY = (...)` clause.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum CreateTableCopyKind {
+    /// Table and column comments.
+    Comments,
+    /// Table and column tags.
+    Tags,
+    /// Grants on the source or replaced table.
+    Grants,
+}
+
+impl fmt::Display for CreateTableCopyKind {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(match self {
+            Self::Comments => "COMMENTS",
+            Self::Tags => "TAGS",
+            Self::Grants => "GRANTS",
+        })
+    }
+}
+
 /// CREATE TABLE statement.
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -5205,11 +5228,11 @@ pub struct CreateTable {
     /// Snowflake "COPY GRANTS" clause
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-table>
     pub copy_grants: bool,
+    /// Snowflake `COPY = (...)` metadata list.
+    pub copy_metadata: Vec<CreateTableCopyKind>,
     /// The grant flag was supplied only by metadata-list lowering.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_grants_from_metadata_list: bool,
-    /// Snowflake `COPY = (COMMENTS)` clause.
-    pub copy_comments: bool,
     /// Snowflake "ENABLE_SCHEMA_EVOLUTION" clause
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-table>
     pub enable_schema_evolution: Option<bool>,
@@ -5683,8 +5706,8 @@ impl fmt::Display for CreateTable {
         if self.copy_grants {
             write!(f, " COPY GRANTS")?;
         }
-        if self.copy_comments {
-            write!(f, " COPY = (COMMENTS)")?;
+        if !self.copy_metadata.is_empty() {
+            write!(f, " COPY = ({})", display_comma_separated(&self.copy_metadata))?;
         }
 
         if let Some(is_enabled) = self.enable_schema_evolution {
