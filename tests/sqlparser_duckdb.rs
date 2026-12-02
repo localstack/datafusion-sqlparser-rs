@@ -777,6 +777,7 @@ fn test_duckdb_union_datatype() {
             of_type: Default::default(),
             copy_grants: Default::default(),
             copy_grants_from_metadata_list: Default::default(),
+            copy_comments: Default::default(),
             enable_schema_evolution: Default::default(),
             error_logging: Default::default(),
             row_timestamp: Default::default(),
