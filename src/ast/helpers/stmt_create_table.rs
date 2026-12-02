@@ -26,8 +26,8 @@ use sqlparser_derive::{Visit, VisitMut};
 
 use crate::ast::helpers::key_value_options::KeyValueOptions;
 use crate::ast::{
-    ClusteredBy, ColumnDef, CommentDef, CreateTable, CreateTableLikeKind, CreateTableOptions,
-    DistStyle, DynamicTableCustomRefresh, DynamicTableStartAt, Expr, FileFormat, ForValues,
+    ClusteredBy, ColumnDef, CommentDef, CreateTable, CreateTableCopyKind, CreateTableLikeKind,
+    CreateTableOptions, DistStyle, DynamicTableCustomRefresh, DynamicTableStartAt, Expr, FileFormat, ForValues,
     HiveDistributionStyle, HiveFormat, Ident, InitializeKind, ObjectName, OnCommit,
     OneOrManyWithParens, Query, RefreshModeKind, RowAccessPolicy, SqliteTableOptions, Statement,
     StorageLifecyclePolicy, StorageSerializationPolicy, TableConstraint, TableVersion, Tag,
@@ -153,10 +153,10 @@ pub struct CreateTableBuilder {
     pub of_type: Option<ObjectName>,
     /// Whether to copy grants from the source.
     pub copy_grants: bool,
+    /// Snowflake `COPY = (...)` metadata list.
+    pub copy_metadata: Vec<CreateTableCopyKind>,
     /// The grant flag was supplied only by metadata-list lowering.
     pub copy_grants_from_metadata_list: bool,
-    /// Carry comments over from the table being replaced.
-    pub copy_comments: bool,
     /// Optional flag for schema evolution support.
     pub enable_schema_evolution: Option<bool>,
     /// Optional error logging flag.
@@ -307,8 +307,8 @@ impl CreateTableBuilder {
             for_values: None,
             of_type: None,
             copy_grants: false,
+            copy_metadata: vec![],
             copy_grants_from_metadata_list: false,
-            copy_comments: false,
             enable_schema_evolution: None,
             error_logging: None,
             row_timestamp: None,
@@ -847,8 +847,8 @@ impl CreateTableBuilder {
             for_values: self.for_values,
             of_type: self.of_type,
             copy_grants: self.copy_grants,
+            copy_metadata: self.copy_metadata,
             copy_grants_from_metadata_list: self.copy_grants_from_metadata_list,
-            copy_comments: self.copy_comments,
             enable_schema_evolution: self.enable_schema_evolution,
             error_logging: self.error_logging,
             row_timestamp: self.row_timestamp,
@@ -970,8 +970,8 @@ impl From<CreateTable> for CreateTableBuilder {
             for_values: table.for_values,
             of_type: table.of_type,
             copy_grants: table.copy_grants,
+            copy_metadata: table.copy_metadata,
             copy_grants_from_metadata_list: table.copy_grants_from_metadata_list,
-            copy_comments: table.copy_comments,
             enable_schema_evolution: table.enable_schema_evolution,
             error_logging: table.error_logging,
             row_timestamp: table.row_timestamp,
