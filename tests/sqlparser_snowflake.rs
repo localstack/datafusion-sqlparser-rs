@@ -9047,6 +9047,23 @@ fn test_top_level_null_still_errors() {
     // Bare `NULL;` outside a scripting context must still error — the change
     // is intentionally scoped to parse_scripting_statement_list.
     assert!(snowflake().parse_sql_statements("NULL;").is_err());
+
+    for command in [
+        "CREATE OR ALTER NETWORK RULE",
+        "CREATE OR REPLACE NETWORK RULE",
+        "CREATE NETWORK RULE IF NOT EXISTS",
+    ] {
+        let prefix = format!("{command} nr TYPE = AWSVPCEID VALUE_LIST = (");
+        let sql = format!("{prefix}NULL) MODE = SNOWFLAKE_MANAGED_STORAGE_VOLUME");
+        assert_eq!(
+            Parser::parse_sql(&SnowflakeDialect {}, &sql),
+            Err(ParserError::ParserError(format!(
+                "Expected: literal string, found: NULL at Line: 1, Column: {}",
+                prefix.len() + 1
+            ))),
+            "{sql}"
+        );
+    }
 }
 
 #[test]
