@@ -6892,7 +6892,11 @@ impl<'a> Parser<'a> {
     ) -> Result<Statement, ParserError> {
         let if_not_exists = self.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
         let name = self.parse_object_name(false)?;
+        let mut comment = self.parse_optional_stream_string_comment()?;
         let leading_copy_grants = self.parse_keywords(&[Keyword::COPY, Keyword::GRANTS]);
+        if leading_copy_grants && comment.is_none() {
+            comment = self.parse_optional_stream_string_comment()?;
+        }
         let clone = !leading_copy_grants && self.parse_keyword(Keyword::CLONE);
         if !clone {
             self.expect_keyword(Keyword::ON)?;
@@ -6930,8 +6934,14 @@ impl<'a> Parser<'a> {
             };
             (kind, self.parse_object_name(false)?)
         };
-        let copy_grants =
-            leading_copy_grants || self.parse_keywords(&[Keyword::COPY, Keyword::GRANTS]);
+        if comment.is_none() {
+            comment = self.parse_optional_stream_string_comment()?;
+        }
+        let source_copy_grants =
+            !leading_copy_grants && self.parse_keywords(&[Keyword::COPY, Keyword::GRANTS]);
+        if source_copy_grants && comment.is_none() {
+            comment = self.parse_optional_stream_string_comment()?;
+        }
         // Optional `{ AT | BEFORE } ( <key> => <expr> )` clause, kept whole as
         // the function-call expression (the same shape `TableVersion::Function`
         // uses for a table-version anchor).
@@ -6946,10 +6956,30 @@ impl<'a> Parser<'a> {
         let mut append_only = None;
         let mut insert_only = None;
         let mut show_initial_rows = None;
-        while self.peek_keyword(Keyword::APPEND_ONLY)
-            || self.peek_keyword(Keyword::INSERT_ONLY)
-            || self.peek_keyword(Keyword::SHOW_INITIAL_ROWS)
-        {
+        let mut copy_property = false;
+        loop {
+            if self.parse_keyword(Keyword::COMMENT) {
+                comment = self.parse_stream_comment_value(!or_alter && !clone)?;
+                continue;
+            }
+            if !copy_property && self.parse_keyword(Keyword::COPY) {
+                self.expect_token(&Token::Eq)?;
+                self.expect_token(&Token::LParen)?;
+                self.expect_keyword(Keyword::GRANTS)?;
+                while self.consume_token(&Token::Comma) {
+                    self.expect_keyword(Keyword::GRANTS)?;
+                }
+                self.expect_token(&Token::RParen)?;
+                copy_property = true;
+                continue;
+            }
+            if copy_property
+                || !(self.peek_keyword(Keyword::APPEND_ONLY)
+                    || self.peek_keyword(Keyword::INSERT_ONLY)
+                    || self.peek_keyword(Keyword::SHOW_INITIAL_ROWS))
+            {
+                break;
+            }
             let is_append_only = self.parse_keyword(Keyword::APPEND_ONLY);
             let is_insert_only = !is_append_only && self.parse_keyword(Keyword::INSERT_ONLY);
             if (is_append_only && source_kind == StreamSourceKind::ExternalTable)
@@ -6983,16 +7013,6 @@ impl<'a> Parser<'a> {
                 show_initial_rows = Some(enabled);
             }
         }
-        let copy_property = self.parse_keyword(Keyword::COPY);
-        if copy_property {
-            self.expect_token(&Token::Eq)?;
-            self.expect_token(&Token::LParen)?;
-            self.expect_keyword(Keyword::GRANTS)?;
-            while self.consume_token(&Token::Comma) {
-                self.expect_keyword(Keyword::GRANTS)?;
-            }
-            self.expect_token(&Token::RParen)?;
-        }
         Ok(Statement::CreateStream {
             or_replace,
             or_alter,
@@ -7005,8 +7025,35 @@ impl<'a> Parser<'a> {
             append_only,
             insert_only,
             show_initial_rows,
-            copy_grants: copy_grants || copy_property,
+            comment,
+            copy_grants: leading_copy_grants || source_copy_grants || copy_property,
         })
+    }
+
+    fn parse_optional_stream_string_comment(&mut self) -> Result<Option<String>, ParserError> {
+        if self.peek_keyword(Keyword::COMMENT)
+            && matches!(
+                &self.peek_nth_token_ref(2).token,
+                Token::SingleQuotedString(_)
+                    | Token::DollarQuotedString(DollarQuotedString { tag: None, .. })
+            )
+        {
+            self.expect_keyword(Keyword::COMMENT)?;
+            self.parse_stream_comment_value(false)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn parse_stream_comment_value(&mut self, allow_null: bool) -> Result<Option<String>, ParserError> {
+        self.expect_token(&Token::Eq)?;
+        let value = self.next_token();
+        match value.token {
+            Token::SingleQuotedString(text) => Ok(Some(text)),
+            Token::DollarQuotedString(text) if text.tag.is_none() => Ok(Some(text.value)),
+            Token::Word(word) if word.keyword == Keyword::NULL && allow_null => Ok(None),
+            _ => self.expected("a stream comment", value),
+        }
     }
 
     /// `CREATE [OR REPLACE] PIPE [IF NOT EXISTS] <name>
