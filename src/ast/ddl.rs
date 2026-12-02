@@ -5218,6 +5218,9 @@ pub struct CreateTable {
     /// Snowflake "COPY GRANTS" clause
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-table>
     pub copy_grants: bool,
+    /// The grant flag was supplied only by metadata-list lowering.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub copy_grants_from_metadata_list: bool,
     /// Snowflake "ENABLE_SCHEMA_EVOLUTION" clause
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-table>
     pub enable_schema_evolution: Option<bool>,

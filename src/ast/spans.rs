@@ -922,6 +922,7 @@ impl Spanned for CreateTable {
             for_values,
             of_type,
             copy_grants: _,                     // bool
+            copy_grants_from_metadata_list: _,  // bool
             enable_schema_evolution: _,         // bool
             error_logging: _,                   // bool
             row_timestamp: _,                   // bool
