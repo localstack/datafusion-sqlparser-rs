@@ -3643,9 +3643,9 @@ fn parse_create_external_table(
             parser.expect_keywords(&[Keyword::ACCESS, Keyword::POLICY])?;
             let policy = parser.parse_object_name(false)?;
             parser.expect_keyword_is(Keyword::ON)?;
-            parser.expect_token(&Token::LParen)?;
-            let policy_columns = parser.parse_comma_separated(|p| p.parse_identifier())?;
-            parser.expect_token(&Token::RParen)?;
+            let policy_columns = parser.parse_parenthesized(|parser| {
+                parser.parse_comma_separated0(Parser::parse_identifier, Token::RParen)
+            })?;
             builder =
                 builder.with_row_access_policy(Some(RowAccessPolicy::new(policy, policy_columns)));
         } else {
