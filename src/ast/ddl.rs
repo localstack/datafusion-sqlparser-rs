@@ -7036,6 +7036,8 @@ pub struct CreateView {
     pub or_replace: bool,
     /// if true, has MATERIALIZED view modifier
     pub materialized: bool,
+    /// Snowflake: `INTERACTIVE` materialized view modifier.
+    pub interactive: bool,
     /// Snowflake: SECURE view modifier
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-view#syntax>
     pub secure: bool,
@@ -7093,7 +7095,7 @@ impl fmt::Display for CreateView {
         }
         write!(
             f,
-            "{secure}{materialized}{temporary}VIEW {if_not_and_name}{to}",
+            "{secure}{interactive}{materialized}{temporary}VIEW {if_not_and_name}{to}",
             if_not_and_name = if self.if_not_exists {
                 if self.name_before_not_exists {
                     format!("{} IF NOT EXISTS", self.name)
@@ -7104,6 +7106,7 @@ impl fmt::Display for CreateView {
                 format!("{}", self.name)
             },
             secure = if self.secure { "SECURE " } else { "" },
+            interactive = if self.interactive { "INTERACTIVE " } else { "" },
             materialized = if self.materialized {
                 "MATERIALIZED "
             } else {
