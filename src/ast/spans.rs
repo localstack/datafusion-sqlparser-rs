@@ -884,6 +884,7 @@ impl Spanned for CreateTable {
             or_replace: _, // bool
             or_alter: _,   // bool
             temporary: _,  // bool
+            read_only: _,
             procedure_scoped: _,
             procedure_scope_keyword: _,
             unlogged: _, // bool

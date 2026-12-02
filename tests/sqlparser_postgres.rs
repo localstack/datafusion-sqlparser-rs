@@ -7789,6 +7789,7 @@ fn parse_trigger_related_functions() {
             or_replace: false,
             or_alter: false,
             temporary: false,
+            read_only: false,
             procedure_scoped: false,
             procedure_scope_keyword: false,
             unlogged: false,
