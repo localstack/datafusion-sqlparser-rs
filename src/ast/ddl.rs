@@ -5205,6 +5205,8 @@ pub struct CreateTable {
     /// The grant flag was supplied only by metadata-list lowering.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_grants_from_metadata_list: bool,
+    /// Snowflake `COPY = (COMMENTS)` clause.
+    pub copy_comments: bool,
     /// Snowflake "ENABLE_SCHEMA_EVOLUTION" clause
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-table>
     pub enable_schema_evolution: Option<bool>,
@@ -5676,6 +5678,9 @@ impl fmt::Display for CreateTable {
 
         if self.copy_grants {
             write!(f, " COPY GRANTS")?;
+        }
+        if self.copy_comments {
+            write!(f, " COPY = (COMMENTS)")?;
         }
 
         if let Some(is_enabled) = self.enable_schema_evolution {
