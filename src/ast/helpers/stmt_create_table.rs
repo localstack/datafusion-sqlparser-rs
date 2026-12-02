@@ -73,6 +73,8 @@ pub struct CreateTableBuilder {
     pub or_alter: bool,
     /// Whether the table is `TEMPORARY`.
     pub temporary: bool,
+    /// Whether the table is `READ ONLY`.
+    pub read_only: bool,
     /// Invocation-lifetime `SCOPED` modifier.
     pub procedure_scoped: bool,
     /// Explicit `PROCEDURE` before `SCOPED`.
@@ -265,6 +267,7 @@ impl CreateTableBuilder {
             or_replace: false,
             or_alter: false,
             temporary: false,
+            read_only: false,
             procedure_scoped: false,
             procedure_scope_keyword: false,
             unlogged: false,
@@ -804,6 +807,7 @@ impl CreateTableBuilder {
             or_replace: self.or_replace,
             or_alter: self.or_alter,
             temporary: self.temporary,
+            read_only: self.read_only,
             procedure_scoped: self.procedure_scoped,
             procedure_scope_keyword: self.procedure_scope_keyword,
             unlogged: self.unlogged,
@@ -926,6 +930,7 @@ impl From<CreateTable> for CreateTableBuilder {
             or_replace: table.or_replace,
             or_alter: table.or_alter,
             temporary: table.temporary,
+            read_only: table.read_only,
             procedure_scoped: table.procedure_scoped,
             procedure_scope_keyword: table.procedure_scope_keyword,
             unlogged: table.unlogged,
