@@ -3915,7 +3915,7 @@ pub fn parse_create_table(
     let if_not_exists = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
     let table_name = parser.parse_object_name(false)?;
 
-    let mut builder = CreateTableBuilder::new(table_name)
+    let builder = CreateTableBuilder::new(table_name)
         .or_replace(or_replace)
         .or_alter(or_alter)
         .if_not_exists(if_not_exists)
@@ -3930,6 +3930,19 @@ pub fn parse_create_table(
         .interactive(interactive)
         .hive_formats(None);
 
+    let mut non_string_comment_token = None;
+    let options = parse_create_table_options(parser, builder, &mut non_string_comment_token);
+    if let (Some(token), Err(_) | Ok((_, true))) = (non_string_comment_token, &options) {
+        return parser.expected("string literal", token);
+    }
+    options.map(|(table, _)| table)
+}
+
+fn parse_create_table_options(
+    parser: &mut Parser,
+    mut builder: CreateTableBuilder,
+    non_string_comment_token: &mut Option<TokenWithSpan>,
+) -> Result<(CreateTable, bool), ParserError> {
     // Snowflake does not enforce order of the parameters in the statement. The parser needs to
     // parse the statement in a loop.
     //
@@ -3937,6 +3950,7 @@ pub fn parse_create_table(
     // accepted by Snowflake
 
     let mut plain_options = vec![];
+    let mut saw_clone = false;
     let mut null_max_data_extension = None;
     let mut retention_is_null = false;
 
@@ -3947,6 +3961,30 @@ pub fn parse_create_table(
                 Keyword::COPY => {
                     parser.expect_keyword_is(Keyword::GRANTS)?;
                     builder = builder.copy_grants(true);
+                }
+                Keyword::COMMENT
+                    if builder.dynamic
+                        && !builder.or_alter
+                        && !saw_clone
+                        && parser.peek_token_ref().token == Token::Eq
+                        && !matches!(
+                            parser.peek_nth_token_ref(1).token,
+                            Token::SingleQuotedString(_) | Token::DollarQuotedString(_)
+                        ) =>
+                {
+                    parser.expect_token(&Token::Eq)?;
+                    let value_token = parser.peek_token();
+                    if !matches!(&value_token.token, Token::Number(..))
+                        && !parser.peek_keyword(Keyword::NULL)
+                    {
+                        return parser.expected("string literal", value_token);
+                    }
+                    non_string_comment_token.get_or_insert(value_token);
+                    let value = Expr::Value(parser.parse_value()?);
+                    plain_options.push(SqlOption::KeyValue {
+                        key: Ident::new("COMMENT").into(),
+                        value,
+                    });
                 }
                 Keyword::COMMENT => {
                     // Rewind the COMMENT keyword
@@ -3960,6 +3998,7 @@ pub fn parse_create_table(
                     builder = builder.query(Some(query));
                 }
                 Keyword::CLONE => {
+                    saw_clone = true;
                     let clone = parser.parse_object_name(false).ok();
                     builder = builder.clone_clause(clone);
                 }
@@ -3987,7 +4026,7 @@ pub fn parse_create_table(
                     builder = builder.enable_schema_evolution(Some(parser.parse_boolean_string()?));
                 }
                 Keyword::NoKeyword
-                    if iceberg
+                    if builder.iceberg
                         && ["ENABLE_SCHEMA_INFERENCE", "MATCH_BY_COLUMN_NAME"]
                             .iter()
                             .any(|option| word.value.eq_ignore_ascii_case(option)) =>
@@ -4017,7 +4056,8 @@ pub fn parse_create_table(
                 }
                 Keyword::DATA_RETENTION_TIME_IN_DAYS => {
                     parser.expect_token(&Token::Eq)?;
-                    retention_is_null = dynamic && !iceberg && parser.parse_keyword(Keyword::NULL);
+                    retention_is_null =
+                        builder.dynamic && !builder.iceberg && parser.parse_keyword(Keyword::NULL);
                     let retention = if retention_is_null {
                         None
                     } else {
@@ -4028,7 +4068,11 @@ pub fn parse_create_table(
                 Keyword::MAX_DATA_EXTENSION_TIME_IN_DAYS => {
                     parser.expect_token(&Token::Eq)?;
                     let max_data_extension_time_in_days =
-                        if dynamic && !iceberg && !or_alter && parser.peek_keyword(Keyword::NULL) {
+                        if builder.dynamic
+                            && !builder.iceberg
+                            && !builder.or_alter
+                            && parser.peek_keyword(Keyword::NULL)
+                        {
                             null_max_data_extension = Some(parser.next_token());
                             None
                         } else {
@@ -4315,7 +4359,7 @@ pub fn parse_create_table(
                 &builder.refresh_using,
                 &builder.clone,
                 &builder.like,
-                or_alter,
+                builder.or_alter,
             ),
             (Some(_), None, None, None, false)
         );
@@ -4326,8 +4370,8 @@ pub fn parse_create_table(
         .catalog
         .as_deref()
         .is_some_and(|c| !c.eq_ignore_ascii_case("SNOWFLAKE"));
-    if iceberg
-        && !dynamic
+    if builder.iceberg
+        && !builder.dynamic
         && builder.clone.is_none()
         && builder.like.is_none()
         && builder.base_location.is_none()
@@ -4341,7 +4385,7 @@ pub fn parse_create_table(
         ));
     }
 
-    Ok(builder.build())
+    Ok((builder.build(), saw_clone))
 }
 
 fn parse_refresh_using(parser: &mut Parser) -> Result<Box<Query>, ParserError> {
