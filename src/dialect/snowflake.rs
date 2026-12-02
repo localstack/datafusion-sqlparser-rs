@@ -4009,6 +4009,10 @@ fn parse_create_table_clauses(
 
     let mut plain_options = vec![];
     let mut saw_clone = false;
+    let mut clone_source_error = None;
+    let mut conflicting_source = None;
+    let mut column_list = None;
+    let mut duplicate_column_list = None;
     let mut bare_scheduler_enable = false;
     let mut null_max_data_extension = None;
     let mut retention_is_null = false;
@@ -4016,11 +4020,38 @@ fn parse_create_table_clauses(
     loop {
         let next_token = parser.next_token();
         let clause_start = parser.get_current_index();
+        if matches!(&next_token.token, Token::Word(word) if matches!(word.keyword,
+            Keyword::CLONE | Keyword::LIKE | Keyword::AS))
+            && (saw_clone || builder.like.is_some() || builder.query.is_some())
+        {
+            conflicting_source.get_or_insert_with(|| next_token.clone());
+        }
         match &next_token.token {
             Token::Word(word) => match word.keyword {
                 Keyword::COPY => {
-                    parser.expect_keyword_is(Keyword::GRANTS)?;
-                    builder = builder.copy_grants(true);
+                    if !builder.iceberg
+                        && !builder.dynamic
+                        && !builder.hybrid
+                        && !builder.interactive
+                        && builder.query.is_none()
+                        && parser.consume_token(&Token::Eq)
+                    {
+                        if builder.copy_comments {
+                            return parser.expected("a single COPY list", next_token);
+                        }
+                        parser.expect_token(&Token::LParen)?;
+                        let member = parser.next_token();
+                        if !matches!(&member.token, Token::Word(word)
+                            if word.quote_style.is_none() && word.value.eq_ignore_ascii_case("COMMENTS"))
+                        {
+                            return parser.expected("COMMENTS", member);
+                        }
+                        parser.expect_token(&Token::RParen)?;
+                        builder.copy_comments = true;
+                    } else {
+                        parser.expect_keyword_is(Keyword::GRANTS)?;
+                        builder = builder.copy_grants(true);
+                    }
                 }
                 Keyword::COMMENT
                     if header_only
@@ -4071,7 +4102,13 @@ fn parse_create_table_clauses(
                 }
                 Keyword::CLONE => {
                     saw_clone = true;
-                    let clone = parser.parse_object_name(false).ok();
+                    let clone = match parser.parse_object_name(false) {
+                        Ok(name) => Some(name),
+                        Err(error) => {
+                            clone_source_error.get_or_insert(error);
+                            None
+                        }
+                    };
                     builder = builder.clone_clause(clone);
                 }
                 Keyword::LIKE => {
@@ -4443,6 +4480,11 @@ fn parse_create_table_clauses(
                 }
             },
             Token::LParen => {
+                if column_list.is_some() {
+                    duplicate_column_list.get_or_insert(clause_start);
+                } else {
+                    column_list = Some(clause_start);
+                }
                 parser.prev_token();
                 let (columns, constraints) = parser.parse_columns()?;
                 builder = builder.columns(columns).constraints(constraints);
@@ -4468,6 +4510,20 @@ fn parse_create_table_clauses(
             {
                 refresh_clauses.push(clause_start..parser.index());
             }
+        }
+    }
+    if builder.copy_comments {
+        if let Some(error) = clone_source_error {
+            return Err(error);
+        }
+        if let Some(token) = conflicting_source {
+            return parser.expected("a single table source clause", token);
+        }
+        if let Some(index) = duplicate_column_list {
+            return parser.expected_at("a single column definition list", index);
+        }
+        if let Some(index) = column_list.filter(|_| saw_clone || builder.like.is_some()) {
+            return parser.expected_at("no column definition list with LIKE or CLONE", index);
         }
     }
     if let Some(token) = null_max_data_extension

@@ -1,0 +1,1 @@
+CREATE OR REPLACE TABLE dst (id INT) COPY = (COMMENTS) (other INT)
