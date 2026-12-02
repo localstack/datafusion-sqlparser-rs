@@ -5638,6 +5638,7 @@ pub enum Statement {
     /// ```sql
     /// CREATE [OR REPLACE] STREAM [IF NOT EXISTS] <name> ON { TABLE | VIEW } <source>
     ///   [ { AT | BEFORE } ( <key> => <expr> ) ]
+    ///   [ COMMENT = '<literal>' ]
     /// ```
     CreateStream {
         /// `OR REPLACE` flag.
@@ -5668,6 +5669,8 @@ pub enum Statement {
         insert_only: Option<bool>,
         /// The validated `SHOW_INITIAL_ROWS` property. `None` when omitted.
         show_initial_rows: Option<bool>,
+        /// The create-time comment, if non-NULL.
+        comment: Option<String>,
         /// Whether eligible grants are copied from the replaced or cloned stream.
         copy_grants: bool,
     },
@@ -10164,6 +10167,7 @@ impl fmt::Display for Statement {
                 append_only,
                 insert_only,
                 show_initial_rows,
+                comment,
                 copy_grants,
             } => {
                 let source_prefix = if *clone {
@@ -10211,6 +10215,9 @@ impl fmt::Display for Statement {
                         " SHOW_INITIAL_ROWS = {}",
                         if *show_initial_rows { "TRUE" } else { "FALSE" }
                     )?;
+                }
+                if let Some(comment) = comment {
+                    write!(f, " COMMENT = '{}'", value::escape_single_quote_string(comment))?;
                 }
                 if *copy_grants {
                     write!(f, " COPY GRANTS")?;
