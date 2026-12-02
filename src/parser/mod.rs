@@ -9178,6 +9178,7 @@ impl<'a> Parser<'a> {
         create_view_params: Option<CreateViewParams>,
     ) -> Result<CreateView, ParserError> {
         let secure = self.parse_keyword(Keyword::SECURE);
+        let interactive = self.parse_keyword(Keyword::INTERACTIVE);
         let materialized = self.parse_keyword(Keyword::MATERIALIZED);
         self.expect_keyword_is(Keyword::VIEW)?;
         let allow_unquoted_hyphen = dialect_of!(self is BigQueryDialect);
@@ -9259,6 +9260,7 @@ impl<'a> Parser<'a> {
             columns,
             query,
             materialized,
+            interactive,
             secure,
             or_replace,
             options,
