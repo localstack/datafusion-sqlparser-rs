@@ -87,6 +87,7 @@ pub use self::ddl::{
     CreateConnector, CreateDomain, CreateExtension, CreateForeignDataWrapper, CreateForeignTable,
     CreateFunction, CreateIndex, CreateOperator, CreateOperatorClass, CreateOperatorFamily,
     CreatePolicy, CreatePolicyCommand, CreatePolicyType, CreateRule, CreateRuleAction,
+    CreateTableCopyKind,
     CreateRuleDoKind, CreateRuleEvent, CreateSemanticView, CreateTable, CreateTextSearch,
     CreateTrigger, CreateUserMapping, CreateView, Deduplicate, DeferrableInitial,
     DetachPartitionMode, DistStyle, DropBehavior, DropExtension, DropFunction, DropOperator,
