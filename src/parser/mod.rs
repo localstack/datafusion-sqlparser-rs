@@ -29239,6 +29239,7 @@ impl<'a> Parser<'a> {
                 if key
                     .value
                     .eq_ignore_ascii_case("ALLOWED_AUTHENTICATION_SECRETS")
+                    || key.value.eq_ignore_ascii_case("TLS_TRUSTED_CERTIFICATES")
                 {
                     self.expect_token(&Token::LParen)?;
                     let values = self.parse_comma_separated0(
