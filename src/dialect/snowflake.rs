@@ -4236,7 +4236,14 @@ fn parse_create_table_clauses(
                 }
                 Keyword::PATTERN if builder.iceberg => {
                     parser.expect_token(&Token::Eq)?;
-                    builder = builder.pattern(Some(parser.parse_literal_string()?));
+                    if parser.parse_keyword(Keyword::NULL) {
+                        plain_options.push(SqlOption::KeyValue {
+                            key: Ident::new("PATTERN").into(),
+                            value: Expr::Value(Value::Null.into()),
+                        });
+                    } else {
+                        builder = builder.pattern(Some(parser.parse_literal_string()?));
+                    }
                 }
                 Keyword::BASE_LOCATION => {
                     parser.expect_token(&Token::Eq)?;
