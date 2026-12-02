@@ -151,6 +151,8 @@ pub struct CreateTableBuilder {
     pub of_type: Option<ObjectName>,
     /// Whether to copy grants from the source.
     pub copy_grants: bool,
+    /// The grant flag was supplied only by metadata-list lowering.
+    pub copy_grants_from_metadata_list: bool,
     /// Optional flag for schema evolution support.
     pub enable_schema_evolution: Option<bool>,
     /// Optional error logging flag.
@@ -300,6 +302,7 @@ impl CreateTableBuilder {
             for_values: None,
             of_type: None,
             copy_grants: false,
+            copy_grants_from_metadata_list: false,
             enable_schema_evolution: None,
             error_logging: None,
             row_timestamp: None,
@@ -837,6 +840,7 @@ impl CreateTableBuilder {
             for_values: self.for_values,
             of_type: self.of_type,
             copy_grants: self.copy_grants,
+            copy_grants_from_metadata_list: self.copy_grants_from_metadata_list,
             enable_schema_evolution: self.enable_schema_evolution,
             error_logging: self.error_logging,
             row_timestamp: self.row_timestamp,
@@ -957,6 +961,7 @@ impl From<CreateTable> for CreateTableBuilder {
             for_values: table.for_values,
             of_type: table.of_type,
             copy_grants: table.copy_grants,
+            copy_grants_from_metadata_list: table.copy_grants_from_metadata_list,
             enable_schema_evolution: table.enable_schema_evolution,
             error_logging: table.error_logging,
             row_timestamp: table.row_timestamp,
