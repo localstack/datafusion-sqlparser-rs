@@ -4068,6 +4068,17 @@ pub struct ExecuteImmediateVariable {
     pub value: Expr,
 }
 
+/// The `AS REPLICA OF` clause of `CREATE DATABASE`.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct DatabaseReplica {
+    /// The account-qualified source database name.
+    pub source: ObjectName,
+    /// The optional `DATA_RETENTION_TIME_IN_DAYS` value.
+    pub retention: Option<Expr>,
+}
+
 /// A top-level statement (SELECT, INSERT, CREATE, etc.)
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -5472,6 +5483,8 @@ pub enum Statement {
         from_share: Option<ObjectName>,
         /// Global name of an imported data exchange listing.
         from_listing: Option<String>,
+        /// `AS REPLICA OF` source and its optional retention expression.
+        replica_of: Option<DatabaseReplica>,
     },
     /// ```sql
     /// CREATE FUNCTION
@@ -8945,6 +8958,7 @@ impl fmt::Display for Statement {
                 with_contacts,
                 from_share,
                 from_listing,
+                replica_of,
                 linked_catalog,
                 catalog_case_sensitivity,
             } => {
@@ -8993,6 +9007,12 @@ impl fmt::Display for Statement {
                         " FROM LISTING '{}'",
                         value::escape_single_quote_string(listing)
                     )?;
+                }
+                if let Some(DatabaseReplica { source, retention }) = replica_of {
+                    write!(f, " AS REPLICA OF {source}")?;
+                    if let Some(retention) = retention {
+                        write!(f, " DATA_RETENTION_TIME_IN_DAYS = {retention}")?;
+                    }
                 }
 
                 if let Some(value) = data_retention_time_in_days {
