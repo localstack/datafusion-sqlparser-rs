@@ -444,6 +444,7 @@ pub struct Parser<'a> {
     /// commas) and/or format of parse (e.g. unescaping).
     options: ParserOptions,
     pub(crate) preserve_copy_load_option_groups: bool,
+    pub(crate) snowflake_event_table_surrogate: bool,
     /// Ensures the stack does not overflow by limiting recursion depth.
     recursion_counter: RecursionCounter,
     /// Cached failures from `parse_prefix` calls that returned `Err`. See
@@ -534,6 +535,7 @@ impl<'a> Parser<'a> {
             match_recognize_semantics: None,
             options: ParserOptions::new().with_trailing_commas(dialect.supports_trailing_commas()),
             preserve_copy_load_option_groups: false,
+            snowflake_event_table_surrogate: false,
             failed_prefix_positions: BTreeMap::new(),
             failed_reserved_word_prefix_positions: BTreeMap::new(),
             failed_derived_table_factor_positions: BTreeSet::new(),
@@ -604,6 +606,12 @@ impl<'a> Parser<'a> {
     /// named options in input order, rather than replacing the option list.
     pub fn with_preserved_copy_load_option_groups(mut self) -> Self {
         self.preserve_copy_load_option_groups = true;
+        self
+    }
+
+    /// Parse the `CREATE TABLE` surrogate for a Snowflake `CREATE EVENT TABLE`.
+    pub fn with_snowflake_event_table_surrogate(mut self) -> Self {
+        self.snowflake_event_table_surrogate = true;
         self
     }
 
