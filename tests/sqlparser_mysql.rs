@@ -4833,6 +4833,7 @@ fn parse_drop_index() {
             cascade,
             restrict,
             purge,
+            nopurge,
             temporary,
             table,
         } => {
@@ -4845,6 +4846,7 @@ fn parse_drop_index() {
             assert!(!cascade);
             assert!(!restrict);
             assert!(!purge);
+            assert!(!nopurge);
             assert!(!temporary);
             assert!(table.is_some());
             assert_eq!("table_name", table.unwrap().to_string());
