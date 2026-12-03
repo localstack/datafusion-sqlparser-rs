@@ -25433,15 +25433,18 @@ impl<'a> Parser<'a> {
         let grant_option_for =
             self.parse_keywords(&[Keyword::GRANT, Keyword::OPTION, Keyword::FOR]);
 
-        let (privileges, objects, caller) =
+        let (privileges, caller, on_account, objects) =
             if !grant_option_for && self.parse_plan_on_dcm_project_prefix() {
                 if self.peek_keyword(Keyword::NULL) {
                     return self.expected_ref("DCM project name", self.peek_token_ref());
                 }
                 let (privileges, objects) = self.parse_named_dcm_project_plan()?;
-                (privileges, objects, false)
+                (privileges, false, false, objects)
             } else {
-                self.parse_grant_deny_revoke_privileges_objects()?
+                let (privileges, caller) = self.parse_grant_privileges()?;
+                let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::FROM]);
+                let objects = self.parse_grant_target_objects()?;
+                (privileges, caller, on_account, objects)
             };
 
         self.expect_keyword_is(Keyword::FROM)?;
@@ -25460,6 +25463,7 @@ impl<'a> Parser<'a> {
             caller,
             privileges,
             objects,
+            on_account,
             grantees,
             granted_by,
             cascade,
