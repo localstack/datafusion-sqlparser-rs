@@ -1492,12 +1492,12 @@ impl SnowflakeDialect {
                     || temporary
                     || volatile
                     || transient
-                    || iceberg
+                    || (iceberg && !dynamic)
                     || (dynamic && or_replace)
                     || hybrid
                     || interactive)
                 {
-                    let kind = if dynamic { BackupSetTargetKind::DynamicTable } else { BackupSetTargetKind::Table };
+                    let kind = if iceberg { BackupSetTargetKind::DynamicIcebergTable } else if dynamic { BackupSetTargetKind::DynamicTable } else { BackupSetTargetKind::Table };
                     if let Some(restore) = parse_create_from_backup_set(kind, or_replace, parser) {
                         return Some(restore);
                     }
@@ -9747,9 +9747,10 @@ fn parse_create_from_backup_set(
     or_replace: bool,
     parser: &mut Parser,
 ) -> Option<Result<Statement, ParserError>> {
+    let dynamic = matches!(kind, BackupSetTargetKind::DynamicTable | BackupSetTargetKind::DynamicIcebergTable);
     let head = parser
         .maybe_parse(|p| {
-            let if_not_exists = kind != BackupSetTargetKind::DynamicTable
+            let if_not_exists = !dynamic
                 && p.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
             let name = p.parse_object_name(false)?;
             p.expect_keywords(&[Keyword::FROM, Keyword::BACKUP, Keyword::SET])?;
@@ -9757,7 +9758,7 @@ fn parse_create_from_backup_set(
         })
         .ok()??;
     let (if_not_exists, name) = head;
-    if kind == BackupSetTargetKind::DynamicTable {
+    if dynamic {
         if let Some(ident) = name.0.iter().filter_map(|part| part.as_ident()).find(|ident| ident.quote_style == Some('\'')) {
             return Some(parser.expected("identifier", TokenWithSpan { token: Token::SingleQuotedString(ident.value.clone()), span: ident.span }));
         }
