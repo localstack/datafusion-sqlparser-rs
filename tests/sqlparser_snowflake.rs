@@ -6720,6 +6720,53 @@ fn test_stage_name_delimiters() {
 }
 
 #[test]
+fn test_stage_params_and_pattern_single_quote_escape() {
+    match snowflake().verified_stmt(
+        "CREATE STAGE my_ext_stage URL='s3://bucket/o''reilly/' ENDPOINT='https://o''reilly.example.com'",
+    ) {
+        Statement::CreateStage { stage_params, .. } => {
+            assert_eq!(
+                stage_params.url.as_deref(),
+                Some("s3://bucket/o'reilly/")
+            );
+            assert_eq!(
+                stage_params.endpoint.as_deref(),
+                Some("https://o'reilly.example.com")
+            );
+        }
+        _ => unreachable!(),
+    }
+
+    match snowflake().verified_stmt("LIST @my_stage/dir/ PATTERN='.*o''reilly.*'") {
+        Statement::List(command) => {
+            assert_eq!(command.pattern.as_deref(), Some(".*o'reilly.*"));
+        }
+        _ => unreachable!(),
+    }
+
+    match snowflake().verified_stmt("REMOVE @my_stage/dir/ PATTERN='.*it''s_''quoted''.*'") {
+        Statement::Remove(command) => {
+            assert_eq!(command.pattern.as_deref(), Some(".*it's_'quoted'.*"));
+        }
+        _ => unreachable!(),
+    }
+
+    assert_eq!(
+        snowflake()
+            .parse_sql_statements("LIST @my_stage PATTERN='.*unterminated")
+            .unwrap_err(),
+        ParserError::TokenizerError(
+            "Unterminated string literal at Line: 1, Column: 24".to_string()
+        )
+    );
+}
+
+#[test]
+fn copy_into_try_cast_shortcut() {
+    snowflake().verified_stmt("COPY INTO t FROM (SELECT $1?::INT FROM @stg)");
+}
+
+#[test]
 fn test_select_from_stage_comma_join_lateral() {
     // Comma immediately abutting the stage path, followed by LATERAL FLATTEN.
     snowflake().one_statement_parses_to(
@@ -11904,4 +11951,27 @@ fn open_cursor_using() {
             format!("sql parser error: {expected}")
         );
     }
+}
+
+#[test]
+fn postfix_try_cast_keeps_operator_span() {
+    let expr = Parser::new(&SnowflakeDialect {})
+        .try_with_sql("[]?::INT")
+        .unwrap()
+        .parse_expr()
+        .unwrap();
+    let Expr::Cast {
+        kind: CastKind::QuestionDoubleColon(operator),
+        ..
+    } = expr
+    else {
+        panic!("expected a postfix try cast, got {expr:?}");
+    };
+    assert_eq!(
+        operator.0,
+        TokenWithSpan::new(
+            Token::QuestionDoubleColon,
+            Span::new(Location::new(1, 3), Location::new(1, 6)),
+        ),
+    );
 }

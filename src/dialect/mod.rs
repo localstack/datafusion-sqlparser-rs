@@ -1074,6 +1074,9 @@ pub trait Dialect: Debug + Any {
             Token::Word(w) if w.keyword == Keyword::NOTNULL && self.supports_notnull_operator() => {
                 Ok(p!(Is))
             }
+            Token::Word(w) if w.keyword == Keyword::ISNULL && self.supports_isnull_operator() => {
+                Ok(p!(Is))
+            }
             Token::Word(w) if w.keyword == Keyword::IS => Ok(p!(Is)),
             Token::Word(w) if w.keyword == Keyword::GLOBAL && self.supports_global_in() => {
                 match (
@@ -1145,9 +1148,11 @@ pub trait Dialect: Debug + Any {
             Token::Mul | Token::Div | Token::DuckIntDiv | Token::Mod | Token::StringConcat => {
                 Ok(p!(MulDivModOp))
             }
-            Token::DoubleColon | Token::ExclamationMark | Token::LBracket | Token::CaretAt => {
-                Ok(p!(DoubleColon))
-            }
+            Token::DoubleColon
+            | Token::QuestionDoubleColon
+            | Token::ExclamationMark
+            | Token::LBracket
+            | Token::CaretAt => Ok(p!(DoubleColon)),
             Token::Colon => match &parser.peek_nth_token_ref(1).token {
                 // When colon is followed by a string or a number, it's usually in MAP syntax.
                 Token::SingleQuotedString(_) | Token::Number(_, _) => Ok(self.prec_unknown()),
@@ -2153,6 +2158,12 @@ pub trait Dialect: Debug + Any {
     /// Their right operand is any expression, so `IS UNKNOWN`, `IS JSON` and
     /// `IS NORMALIZED` are not parsed as predicates.
     fn supports_is_operator(&self) -> bool {
+        false
+    }
+
+    /// Returns true if the dialect supports the `x ISNULL`
+    /// operator expression.
+    fn supports_isnull_operator(&self) -> bool {
         false
     }
 

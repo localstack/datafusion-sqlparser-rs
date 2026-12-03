@@ -27,6 +27,7 @@ use core::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::ast::helpers::key_value_options::KeyValueOptions;
+use crate::ast::value::escape_single_quote_string;
 use crate::ast::{Ident, ObjectName, SelectItem, Value};
 #[cfg(feature = "visitor")]
 use sqlparser_derive::{Visit, VisitMut};
@@ -102,13 +103,13 @@ impl fmt::Display for StageParamsObject {
             write!(f, " STAGE_UNDROP_RETENTION_TIME_IN_DAYS={retention}")?;
         }
         if let Some(ref url) = self.url {
-            write!(f, " URL='{url}'")?;
+            write!(f, " URL='{}'", escape_single_quote_string(url))?;
         }
         if let Some(ref storage_integration) = self.storage_integration {
             write!(f, " STORAGE_INTEGRATION={storage_integration}")?;
         }
         if let Some(ref endpoint) = self.endpoint {
-            write!(f, " ENDPOINT='{endpoint}'")?;
+            write!(f, " ENDPOINT='{}'", escape_single_quote_string(endpoint))?;
         }
         if let Some(enabled) = self.use_privatelink_endpoint {
             write!(
@@ -169,7 +170,7 @@ impl fmt::Display for FileStagingCommand {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}", self.stage)?;
         if let Some(pattern) = self.pattern.as_ref() {
-            write!(f, " PATTERN='{pattern}'")?;
+            write!(f, " PATTERN='{}'", escape_single_quote_string(pattern))?;
         }
         Ok(())
     }

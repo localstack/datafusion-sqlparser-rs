@@ -2745,6 +2745,17 @@ impl<'a> Parser<'a> {
                 self.expect_token(&Token::RParen)?;
                 Ok(expr)
             }
+            Token::QuestionDoubleColon => {
+                // In prefix position, `?::INT` casts a positional parameter.
+                let end = if span == Span::empty() {
+                    span.end
+                } else {
+                    Location::new(span.start.line, span.start.column + 1)
+                };
+                self.parse_pg_cast(Expr::Value(
+                    Value::Placeholder("?".into()).with_span(Span::new(span.start, end)),
+                ))
+            }
             Token::Placeholder(_) | Token::Colon | Token::AtSign => {
                 self.prev_token();
                 Ok(Expr::Value(self.parse_value()?))
@@ -4973,6 +4984,9 @@ impl<'a> Parser<'a> {
                 Keyword::NOTNULL if dialect.supports_notnull_operator() => {
                     Ok(Expr::IsNotNull(Box::new(expr)))
                 }
+                Keyword::ISNULL if dialect.supports_isnull_operator() => {
+                    Ok(Expr::IsNull(Box::new(expr)))
+                }
                 Keyword::MEMBER => {
                     if self.parse_keyword(Keyword::OF) {
                         self.expect_token(&Token::LParen)?;
@@ -4999,9 +5013,13 @@ impl<'a> Parser<'a> {
                     tok.span.start
                 ),
             }
-        } else if Token::DoubleColon == *tok {
+        } else if matches!(tok.token, Token::DoubleColon | Token::QuestionDoubleColon) {
             Ok(Expr::Cast {
-                kind: CastKind::DoubleColon,
+                kind: if tok.token == Token::QuestionDoubleColon {
+                    CastKind::QuestionDoubleColon(tok.clone().into())
+                } else {
+                    CastKind::DoubleColon
+                },
                 expr: Box::new(expr),
                 data_type: self.parse_data_type()?,
                 format: None,
@@ -8023,6 +8041,7 @@ impl<'a> Parser<'a> {
             security: Option<FunctionSecurity>,
             leakproof: Option<bool>,
             window: Option<()>,
+            transform_types: Option<Vec<DataType>>,
             cost: Option<Expr>,
             rows: Option<Expr>,
             support: Option<ObjectName>,
@@ -8104,6 +8123,12 @@ impl<'a> Parser<'a> {
             } else if self.parse_keyword(Keyword::WINDOW) {
                 ensure_not_set(&body.window, "WINDOW")?;
                 body.window = Some(());
+            } else if self.parse_keyword(Keyword::TRANSFORM) {
+                ensure_not_set(&body.transform_types, "TRANSFORM")?;
+                body.transform_types = Some(self.parse_comma_separated(|parser| {
+                    parser.expect_keywords(&[Keyword::FOR, Keyword::TYPE])?;
+                    parser.parse_data_type()
+                })?);
             } else if self.parse_keyword(Keyword::COST) {
                 ensure_not_set(&body.cost, "COST")?;
                 body.cost = Some(self.parse_number()?);
@@ -8159,6 +8184,7 @@ impl<'a> Parser<'a> {
             security: body.security,
             leakproof: body.leakproof,
             window: body.window.is_some(),
+            transform_types: body.transform_types.unwrap_or_default(),
             cost: body.cost,
             rows: body.rows,
             support: body.support,
@@ -8254,6 +8280,7 @@ impl<'a> Parser<'a> {
             security: None,
             leakproof: None,
             window: false,
+            transform_types: vec![],
             cost: None,
             rows: None,
             support: None,
@@ -8346,6 +8373,7 @@ impl<'a> Parser<'a> {
             security: None,
             leakproof: None,
             window: false,
+            transform_types: vec![],
             cost: None,
             rows: None,
             support: None,
@@ -8445,6 +8473,7 @@ impl<'a> Parser<'a> {
             security: None,
             leakproof: None,
             window: false,
+            transform_types: vec![],
             cost: None,
             rows: None,
             support: None,
@@ -8728,8 +8757,12 @@ impl<'a> Parser<'a> {
         let mut statements = None;
         if self.parse_keyword(Keyword::EXECUTE) {
             exec_body = Some(self.parse_trigger_exec_body()?);
-        } else {
+        } else if self.peek_keyword(Keyword::BEGIN) {
             statements = Some(self.parse_conditional_statements(&[Keyword::END])?);
+        } else {
+            statements = Some(ConditionalStatements::Sequence {
+                statements: vec![self.parse_statement()?],
+            });
         }
 
         Ok(CreateTrigger {
@@ -9544,7 +9577,7 @@ impl<'a> Parser<'a> {
     /// Parses a [Statement::CreateDomain] statement.
     fn parse_create_domain(&mut self) -> Result<CreateDomain, ParserError> {
         let name = self.parse_object_name(false)?;
-        self.expect_keyword_is(Keyword::AS)?;
+        let as_keyword = self.parse_keyword(Keyword::AS);
         let data_type = self.parse_data_type()?;
         let collation = if self.parse_keyword(Keyword::COLLATE) {
             Some(self.parse_identifier()?)
@@ -9563,6 +9596,7 @@ impl<'a> Parser<'a> {
 
         Ok(CreateDomain {
             name,
+            as_keyword,
             data_type,
             collation,
             default,
@@ -14623,6 +14657,10 @@ impl<'a> Parser<'a> {
                 AlterColumnOperation::GenericOptions {
                     options: self.parse_alter_generic_options()?,
                 }
+            } else if self.parse_keywords(&[Keyword::SET, Keyword::STORAGE]) {
+                AlterColumnOperation::SetStorage {
+                    storage: self.parse_user_defined_type_storage()?,
+                }
             } else if let Some(op) = self.maybe_parse_column_masking_policy()? {
                 op
             } else {
@@ -14895,6 +14933,11 @@ impl<'a> Parser<'a> {
 
     fn parse_set_data_type(&mut self, had_set: bool) -> Result<AlterColumnOperation, ParserError> {
         let data_type = self.parse_data_type()?;
+        let collation = if self.parse_keyword(Keyword::COLLATE) {
+            Some(self.parse_object_name(false)?)
+        } else {
+            None
+        };
         let using = if self.dialect.supports_alter_column_type_using()
             && self.parse_keyword(Keyword::USING)
         {
@@ -14904,6 +14947,7 @@ impl<'a> Parser<'a> {
         };
         Ok(AlterColumnOperation::SetDataType {
             data_type,
+            collation,
             using,
             had_set,
         })
@@ -18595,8 +18639,10 @@ impl<'a> Parser<'a> {
             data = DataType::Zerofill(Box::new(data));
         }
 
+        let mut _bracket_guards = vec![];
         if self.dialect.supports_array_typedef_with_brackets() {
             while self.consume_token(&Token::LBracket) {
+                _bracket_guards.push(self.recursion_counter.try_decrease()?);
                 // Parse optional array data type size
                 let size = self.maybe_parse(|p| p.parse_literal_uint())?;
                 self.expect_token(&Token::RBracket)?;
@@ -28769,30 +28815,9 @@ impl<'a> Parser<'a> {
             }
             Some(Keyword::STORAGE) => {
                 self.expect_token(&Token::Eq)?;
-                let storage_keyword = self.parse_one_of_keywords(&[
-                    Keyword::PLAIN,
-                    Keyword::EXTERNAL,
-                    Keyword::EXTENDED,
-                    Keyword::MAIN,
-                ]);
-                match storage_keyword {
-                    Some(Keyword::PLAIN) => Ok(UserDefinedTypeSqlDefinitionOption::Storage(
-                        UserDefinedTypeStorage::Plain,
-                    )),
-                    Some(Keyword::EXTERNAL) => Ok(UserDefinedTypeSqlDefinitionOption::Storage(
-                        UserDefinedTypeStorage::External,
-                    )),
-                    Some(Keyword::EXTENDED) => Ok(UserDefinedTypeSqlDefinitionOption::Storage(
-                        UserDefinedTypeStorage::Extended,
-                    )),
-                    Some(Keyword::MAIN) => Ok(UserDefinedTypeSqlDefinitionOption::Storage(
-                        UserDefinedTypeStorage::Main,
-                    )),
-                    _ => self.expected_ref(
-                        "storage value (plain, external, extended, or main)",
-                        self.peek_token_ref(),
-                    ),
-                }
+                Ok(UserDefinedTypeSqlDefinitionOption::Storage(
+                    self.parse_user_defined_type_storage()?,
+                ))
             }
             Some(Keyword::LIKE) => {
                 self.expect_token(&Token::Eq)?;
@@ -28837,6 +28862,26 @@ impl<'a> Parser<'a> {
                 Ok(UserDefinedTypeSqlDefinitionOption::Collatable(value))
             }
             _ => self.expected_ref("SQL definition option keyword", self.peek_token_ref()),
+        }
+    }
+
+    /// Parses `PLAIN`, `EXTERNAL`, `EXTENDED` or `MAIN`.
+    fn parse_user_defined_type_storage(&mut self) -> Result<UserDefinedTypeStorage, ParserError> {
+        let storage_keyword = self.parse_one_of_keywords(&[
+            Keyword::PLAIN,
+            Keyword::EXTERNAL,
+            Keyword::EXTENDED,
+            Keyword::MAIN,
+        ]);
+        match storage_keyword {
+            Some(Keyword::PLAIN) => Ok(UserDefinedTypeStorage::Plain),
+            Some(Keyword::EXTERNAL) => Ok(UserDefinedTypeStorage::External),
+            Some(Keyword::EXTENDED) => Ok(UserDefinedTypeStorage::Extended),
+            Some(Keyword::MAIN) => Ok(UserDefinedTypeStorage::Main),
+            _ => self.expected_ref(
+                "storage value (plain, external, extended, or main)",
+                self.peek_token_ref(),
+            ),
         }
     }
 
