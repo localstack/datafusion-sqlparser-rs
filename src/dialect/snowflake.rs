@@ -4358,7 +4358,9 @@ fn parse_create_table_clauses(
                 }
                 Keyword::JOIN if header_only => {
                     parser.expect_keyword_is(Keyword::POLICY)?;
-                    parser.parse_object_name(false)?;
+                    if !(builder.interactive && parser.peek_keyword(Keyword::AS)) {
+                        parser.parse_object_name(false)?;
+                    }
                     if matches!(&parser.peek_token_ref().token, Token::Word(word)
                         if word.quote_style.is_none() && word.value.eq_ignore_ascii_case("ALLOWED"))
                     {
