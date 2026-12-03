@@ -13992,6 +13992,8 @@ pub enum GrantObjects {
     Tables(Vec<ObjectName>),
     /// Grant privileges on specific dynamic tables.
     DynamicTables(Vec<ObjectName>),
+    /// Grant privileges on a named DCM project.
+    DcmProject(ObjectName),
     /// Grant privileges on specific views
     Views(Vec<ObjectName>),
     /// Grant privileges on specific materialized views
@@ -14090,6 +14092,7 @@ impl fmt::Display for GrantObjects {
             GrantObjects::DynamicTables(tables) => {
                 write!(f, "DYNAMIC TABLE {}", display_comma_separated(tables))
             }
+            GrantObjects::DcmProject(name) => write!(f, "DCM PROJECT {name}"),
             GrantObjects::Views(views) => {
                 write!(f, "VIEW {}", display_comma_separated(views))
             }
