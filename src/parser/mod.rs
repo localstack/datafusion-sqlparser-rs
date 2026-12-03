@@ -59,6 +59,8 @@ pub enum ParserError {
     TokenizerError(String),
     /// Generic parser error with a message.
     ParserError(String),
+    /// Unexpected tokens retained with their spans for dialect-specific diagnostics.
+    UnexpectedTokens(Vec<TokenWithSpan>),
     /// Raised when a recursion depth limit is exceeded.
     RecursionLimitExceeded,
 }
@@ -218,15 +220,12 @@ impl From<TokenizerError> for ParserError {
 
 impl fmt::Display for ParserError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(
-            f,
-            "sql parser error: {}",
-            match self {
-                ParserError::TokenizerError(s) => s,
-                ParserError::ParserError(s) => s,
-                ParserError::RecursionLimitExceeded => "recursion limit exceeded",
-            }
-        )
+        f.write_str("sql parser error: ")?;
+        match self {
+            Self::TokenizerError(message) | Self::ParserError(message) => f.write_str(message),
+            Self::UnexpectedTokens(tokens) => write!(f, "unexpected {}", display_comma_separated(tokens)),
+            Self::RecursionLimitExceeded => f.write_str("recursion limit exceeded"),
+        }
     }
 }
 
@@ -374,6 +373,17 @@ impl ParserOptions {
     }
 }
 
+/// Snowflake CREATE TABLE COPY-list grammar for ordinary tables and surrogates.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum TableCopyListGrammar {
+    /// Ordinary CREATE TABLE syntax.
+    Ordinary,
+    /// Legacy syntax for non-ordinary table forms such as event tables.
+    Legacy,
+    /// Legacy syntax with the COMMENTS/NULL fallback for USING TEMPLATE.
+    Template,
+}
+
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum ParserState {
     /// The default state of the parser.
@@ -444,7 +454,7 @@ pub struct Parser<'a> {
     /// commas) and/or format of parse (e.g. unescaping).
     options: ParserOptions,
     pub(crate) preserve_copy_load_option_groups: bool,
-    pub(crate) snowflake_event_table_surrogate: bool,
+    pub(crate) table_copy_list_grammar: TableCopyListGrammar,
     /// Ensures the stack does not overflow by limiting recursion depth.
     recursion_counter: RecursionCounter,
     /// Cached failures from `parse_prefix` calls that returned `Err`. See
@@ -535,7 +545,7 @@ impl<'a> Parser<'a> {
             match_recognize_semantics: None,
             options: ParserOptions::new().with_trailing_commas(dialect.supports_trailing_commas()),
             preserve_copy_load_option_groups: false,
-            snowflake_event_table_surrogate: false,
+            table_copy_list_grammar: TableCopyListGrammar::Ordinary,
             failed_prefix_positions: BTreeMap::new(),
             failed_reserved_word_prefix_positions: BTreeMap::new(),
             failed_derived_table_factor_positions: BTreeSet::new(),
@@ -609,9 +619,9 @@ impl<'a> Parser<'a> {
         self
     }
 
-    /// Parse the `CREATE TABLE` surrogate for a Snowflake `CREATE EVENT TABLE`.
-    pub fn with_snowflake_event_table_surrogate(mut self) -> Self {
-        self.snowflake_event_table_surrogate = true;
+    /// Select the COPY-list grammar when parsing a Snowflake CREATE TABLE surrogate.
+    pub fn with_table_copy_list_grammar(mut self, grammar: TableCopyListGrammar) -> Self {
+        self.table_copy_list_grammar = grammar;
         self
     }
 
