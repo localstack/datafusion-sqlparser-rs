@@ -57,7 +57,7 @@ use crate::ast::{
 };
 use crate::dialect::{Dialect, Precedence};
 use crate::keywords::Keyword;
-use crate::parser::{IsOptional, Parser, ParserError};
+use crate::parser::{IsOptional, Parser, ParserError, TableCopyListGrammar};
 use crate::tokenizer::TokenWithSpan;
 use crate::tokenizer::{Span, Token};
 #[cfg(not(feature = "std"))]
@@ -4053,15 +4053,15 @@ fn parse_table_copy_kinds(parser: &mut Parser) -> Result<Vec<CreateTableCopyKind
     Ok(kinds)
 }
 
-fn invalid_table_copy_value(parser: &mut Parser, ordinary_table: bool) -> Option<Expr> {
+fn legacy_invalid_copy_value(parser: &mut Parser, template: bool) -> Option<Expr> {
     let members = parser.parse_comma_separated(Parser::parse_identifier).ok()?;
     parser.expect_token(&Token::RParen).ok()?;
     let is_member = |member: &Ident, name: &str| {
         member.quote_style.is_none() && member.value.eq_ignore_ascii_case(name)
     };
-    if ordinary_table
-        && members.iter().any(|member| is_member(member, "NULL"))
+    if template
         && members.iter().any(|member| is_member(member, "COMMENTS"))
+        && members.iter().any(|member| is_member(member, "NULL"))
         && members
             .iter()
             .all(|member| is_member(member, "COMMENTS") || is_member(member, "NULL"))
@@ -4075,6 +4075,88 @@ fn invalid_table_copy_value(parser: &mut Parser, ordinary_table: bool) -> Option
         .into_iter()
         .find(|member| member.quote_style.is_some() || table_copy_kind(&member.value).is_none())
         .map(|member| Expr::Value(Value::SingleQuotedString(member.value.to_ascii_uppercase()).into()))
+}
+
+fn parse_legacy_table_copy_value(
+    parser: &mut Parser,
+    template: bool,
+) -> Result<Result<Vec<CreateTableCopyKind>, Expr>, ParserError> {
+    if parser.peek_keyword(Keyword::NULL) {
+        return Ok(Err(Expr::Value(parser.parse_value()?)));
+    }
+    parser.expect_token(&Token::LParen)?;
+    if parser.consume_token(&Token::RParen) {
+        return Ok(Err(Expr::Tuple(vec![])));
+    }
+    match parser.try_parse(parse_table_copy_kinds) {
+        Ok(kinds) => Ok(Ok(kinds)),
+        Err(error) => Ok(Err(legacy_invalid_copy_value(parser, template).ok_or(error)?)),
+    }
+}
+
+fn parse_table_copy_atom(parser: &mut Parser) -> Result<Expr, ParserError> {
+    match &parser.peek_token_ref().token {
+        Token::Word(word) if !matches!(word.keyword, Keyword::NULL | Keyword::TRUE | Keyword::FALSE) => {
+            Ok(Expr::Identifier(parser.parse_identifier()?))
+        }
+        Token::Word(_) | Token::Number(..) | Token::SingleQuotedString(_) => {
+            Ok(Expr::Value(parser.parse_value()?))
+        }
+        _ => Err(ParserError::UnexpectedTokens(vec![parser.next_token()])),
+    }
+}
+
+fn copy_list_end(parser: &mut Parser, close: &Token) -> Option<TokenWithSpan> {
+    loop {
+        let token = parser.next_token();
+        match token.token {
+            Token::EOF | Token::SemiColon => return None,
+            _ if &token.token == close => return Some(token),
+            _ => {}
+        }
+    }
+}
+
+fn parse_table_copy_value(parser: &mut Parser) -> Result<Expr, ParserError> {
+    if parser.peek_token_ref().token == Token::LBracket {
+        let open = parser.next_token();
+        let close = copy_list_end(parser, &Token::RBracket);
+        return Err(ParserError::UnexpectedTokens(
+            core::iter::once(open).chain(close).collect(),
+        ));
+    }
+    if !parser.consume_token(&Token::LParen) {
+        return parse_table_copy_atom(parser);
+    }
+    let mut members = Vec::new();
+    if parser.consume_token(&Token::RParen) {
+        return Ok(Expr::Tuple(members));
+    }
+    if parser.peek_token_ref().token == Token::Comma {
+        let comma = parser.next_token();
+        let close = copy_list_end(parser, &Token::RParen);
+        return Err(ParserError::UnexpectedTokens(
+            core::iter::once(comma).chain(close).collect(),
+        ));
+    }
+    loop {
+        members.push(parse_table_copy_atom(parser)?);
+        let separator = parser.next_token();
+        match separator.token {
+            Token::RParen => return Ok(Expr::Tuple(members)),
+            Token::Comma => {}
+            _ => {
+                let close = if separator.token == Token::EOF {
+                    None
+                } else {
+                    copy_list_end(parser, &Token::RParen)
+                };
+                return Err(ParserError::UnexpectedTokens(
+                    [separator.clone(), separator].into_iter().chain(close).collect(),
+                ));
+            }
+        }
+    }
 }
 
 fn parse_table_archive(parser: &mut Parser) -> Result<crate::ast::TableArchive, ParserError> {
@@ -4096,13 +4178,12 @@ fn parse_create_table_clauses(
     mut deferred_lag_error: Option<&mut Option<ParserError>>,
 ) -> Result<(CreateTableBuilder, bool, Option<usize>), ParserError> {
     let header_only = refresh_clauses.is_some();
-    let ordinary_table = !(parser.snowflake_event_table_surrogate
-        || builder.procedure_scoped
-        || builder.iceberg
-        || builder.dynamic
-        || builder.hybrid
-        || builder.interactive
-        || builder.read_only);
+    let copy_list_grammar = if builder.procedure_scoped || builder.read_only {
+        TableCopyListGrammar::Legacy
+    } else {
+        parser.table_copy_list_grammar
+    };
+    let legacy_copy_list = copy_list_grammar != TableCopyListGrammar::Ordinary;
 
     // Snowflake does not enforce order of the parameters in the statement. The parser needs to
     // parse the statement in a loop.
@@ -4137,29 +4218,36 @@ fn parse_create_table_clauses(
                         || builder.iceberg
                         || builder.hybrid
                         || builder.interactive
-                        || saw_copy_list
+                        || (legacy_copy_list && saw_copy_list)
                     {
                         return parser.expected("COPY GRANTS", next_token);
                     }
-                    saw_copy_list = true;
                     parser.expect_token(&Token::Eq)?;
-                    let value = if parser.peek_keyword(Keyword::NULL) {
-                        Expr::Value(parser.parse_value()?)
+                    let first_copy_list = !core::mem::replace(&mut saw_copy_list, true);
+                    let value = if legacy_copy_list {
+                        match parse_legacy_table_copy_value(
+                            parser,
+                            copy_list_grammar == TableCopyListGrammar::Template,
+                        )? {
+                            Ok(kinds) => {
+                                builder.copy_metadata = kinds;
+                                continue;
+                            }
+                            Err(value) => value,
+                        }
                     } else {
-                        parser.expect_token(&Token::LParen)?;
-                        if parser.consume_token(&Token::RParen) {
-                            Expr::Tuple(vec![])
-                        } else {
-                            match parser.try_parse(parse_table_copy_kinds) {
-                                Ok(kinds) => {
-                                    builder.copy_metadata = kinds;
-                                    continue;
-                                }
-                                Err(error) => {
-                                    invalid_table_copy_value(parser, ordinary_table).ok_or(error)?
+                        let value = parse_table_copy_value(parser)?;
+                        if first_copy_list {
+                            if let Expr::Tuple(members) = &value {
+                                if !members.is_empty() {
+                                    if let Some(kinds) = members.iter().map(CreateTableCopyKind::from_member).collect() {
+                                        builder.copy_metadata = kinds;
+                                        continue;
+                                    }
                                 }
                             }
                         }
+                        value
                     };
                     plain_options.push(SqlOption::KeyValue {
                         key: word.clone().into_ident(next_token.span).into(),
