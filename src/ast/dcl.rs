@@ -572,15 +572,7 @@ impl fmt::Display for Grant {
             write!(f, "{}", self.privileges)?;
         }
         if let Some(ref objects) = self.objects {
-            let table_prefix = if !self.on_account
-                && matches!(objects, GrantObjects::Tables(names) if matches!(names.as_slice(), [name]
-                    if matches!(name.0.as_slice(), [part] if part.as_ident().is_some_and(|ident|
-                        ident.quote_style.is_none() && ident.value.eq_ignore_ascii_case("ACCOUNT")))))
-            {
-                "TABLE "
-            } else {
-                ""
-            };
+            let table_prefix = grant_table_prefix(objects, self.on_account);
             write!(f, " ON {table_prefix}{objects}")?;
         }
         write!(f, " TO {}", display_comma_separated(&self.grantees))?;
@@ -657,6 +649,8 @@ pub struct Revoke {
     pub privileges: Privileges,
     /// Optional objects from which to revoke.
     pub objects: Option<GrantObjects>,
+    /// Whether the target is `ON ACCOUNT` rather than a table named `ACCOUNT`.
+    pub on_account: bool,
     /// Grantees affected by the revoke.
     pub grantees: Vec<Grantee>,
     /// Optional `GRANTED BY` identifier.
@@ -682,7 +676,8 @@ impl fmt::Display for Revoke {
             write!(f, "{}", self.privileges)?;
         }
         if let Some(ref objects) = self.objects {
-            write!(f, " ON {objects}")?;
+            let table_prefix = grant_table_prefix(objects, self.on_account);
+            write!(f, " ON {table_prefix}{objects}")?;
         }
         write!(f, " FROM {}", display_comma_separated(&self.grantees))?;
         if let Some(ref granted_by) = self.granted_by {
@@ -692,6 +687,18 @@ impl fmt::Display for Revoke {
             write!(f, " {cascade}")?;
         }
         Ok(())
+    }
+}
+
+fn grant_table_prefix(objects: &GrantObjects, on_account: bool) -> &'static str {
+    if !on_account
+        && matches!(objects, GrantObjects::Tables(names) if matches!(names.as_slice(), [name]
+            if matches!(name.0.as_slice(), [part] if part.as_ident().is_some_and(|ident|
+                ident.quote_style.is_none() && ident.value.eq_ignore_ascii_case("ACCOUNT")))))
+    {
+        "TABLE "
+    } else {
+        ""
     }
 }
 
