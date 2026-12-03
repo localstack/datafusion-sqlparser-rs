@@ -7981,6 +7981,8 @@ impl<'a> Parser<'a> {
         secure: bool,
         data_metric: bool,
     ) -> Result<CreateFunction, ParserError> {
+        let if_not_exists =
+            data_metric && self.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
         let name = self.parse_object_name(false)?;
 
         self.expect_token(&Token::LParen)?;
@@ -8163,7 +8165,7 @@ impl<'a> Parser<'a> {
             set_params,
             language: body.language,
             function_body: body.function_body,
-            if_not_exists: false,
+            if_not_exists,
             using: None,
             determinism_specifier: None,
             options: if options.is_empty() {
