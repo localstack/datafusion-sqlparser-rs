@@ -4171,6 +4171,7 @@ fn parse_revoke() {
         grantees,
         granted_by,
         cascade,
+        on_account: false,
     }) = stmt
     {
         assert!(!caller);
