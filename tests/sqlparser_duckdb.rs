@@ -764,6 +764,7 @@ fn test_duckdb_union_datatype() {
             template: Default::default(),
             like: Default::default(),
             clone: Default::default(),
+            from_archive: None,
             comment: Default::default(),
             on_commit: Default::default(),
             on_cluster: Default::default(),
