@@ -103,7 +103,7 @@ pub use self::ddl::{
     RenameTableNameKind, ReplicaIdentity, SemanticViewClause, SemanticViewColumnAccess,
     SemanticViewCortexSearch, SemanticViewDistinctRange, SemanticViewExpr,
     SemanticViewImmutableWhere, SemanticViewNonAdditiveDimension, SemanticViewRelationship,
-    SemanticViewTable, SqliteTableOption, SqliteTableOptions, TagsColumnOption,
+    SemanticViewTable, SqliteTableOption, SqliteTableOptions, TableArchive, TagsColumnOption,
     TextSearchObjectType, TriggerObjectKind, Truncate, UserDefinedTypeCompositeAttributeDef,
     UserDefinedTypeInternalLength, UserDefinedTypeRangeOption, UserDefinedTypeRepresentation,
     UserDefinedTypeSqlDefinitionOption, UserDefinedTypeStorage, UserMappingUser, ViewCheckOption,
