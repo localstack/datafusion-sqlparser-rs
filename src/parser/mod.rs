@@ -10347,10 +10347,12 @@ impl<'a> Parser<'a> {
         let persistent = dialect_of!(self is DuckDbDialect)
             && self.parse_one_of_keywords(&[Keyword::PERSISTENT]).is_some();
 
-        let object_type = if self.parse_keywords(&[Keyword::DYNAMIC, Keyword::TABLE]) {
+        let iceberg_table = self.parse_keywords(&[Keyword::ICEBERG, Keyword::TABLE]);
+        let object_type = if iceberg_table {
+            ObjectType::Table
+        } else if self.parse_keywords(&[Keyword::DYNAMIC, Keyword::TABLE]) {
             ObjectType::DynamicTable
         } else if self.parse_keyword(Keyword::TABLE)
-            || self.parse_keywords(&[Keyword::ICEBERG, Keyword::TABLE])
             || self.parse_keywords(&[Keyword::HYBRID, Keyword::TABLE])
         {
             ObjectType::Table
@@ -10440,6 +10442,7 @@ impl<'a> Parser<'a> {
         let cascade = self.parse_keyword(Keyword::CASCADE);
         let restrict = self.parse_keyword(Keyword::RESTRICT);
         let purge = self.parse_keyword(Keyword::PURGE);
+        let nopurge = iceberg_table && !purge && self.parse_keyword(Keyword::NOPURGE);
         if cascade && restrict {
             return parser_err!("Cannot specify both CASCADE and RESTRICT in DROP", loc);
         }
@@ -10469,6 +10472,7 @@ impl<'a> Parser<'a> {
             cascade,
             restrict,
             purge,
+            nopurge,
             temporary,
             table,
         })
