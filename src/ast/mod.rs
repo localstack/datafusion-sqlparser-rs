@@ -6525,16 +6525,18 @@ pub enum Statement {
         /// The operation to apply.
         operation: AlterSemanticViewOperation,
     },
-    /// Set both archive properties on a Snowflake storage lifecycle policy.
+    /// Set archive properties and/or a comment on a Snowflake storage lifecycle policy.
     AlterStorageLifecyclePolicy {
         /// `IF EXISTS` flag.
         if_exists: bool,
         /// The policy name.
         name: ObjectName,
         /// The archive tier.
-        archive_tier: Ident,
+        archive_tier: Option<Ident>,
         /// The archive duration as a numeric literal.
         archive_for_days: String,
+        /// The policy comment, if supplied.
+        comment: Option<String>,
     },
     /// ```sql
     /// DROP SEMANTIC VIEW [IF EXISTS] <name>
@@ -11130,11 +11132,19 @@ impl fmt::Display for Statement {
                 name,
                 archive_tier,
                 archive_for_days,
-            } => write!(
-                f,
-                "ALTER STORAGE LIFECYCLE POLICY {if_exists}{name} SET ARCHIVE_TIER = {archive_tier} ARCHIVE_FOR_DAYS = {archive_for_days}",
-                if_exists = if *if_exists { "IF EXISTS " } else { "" },
-            ),
+                comment,
+            } => {
+                let existence = if *if_exists { "IF EXISTS " } else { "" };
+                write!(f, "ALTER STORAGE LIFECYCLE POLICY {existence}{name} SET ")?;
+                if let Some(tier) = archive_tier {
+                    write!(f, "ARCHIVE_TIER = {tier} ")?;
+                }
+                write!(f, "ARCHIVE_FOR_DAYS = {archive_for_days}")?;
+                if let Some(comment) = comment {
+                    write!(f, " COMMENT = '{}'", value::escape_single_quote_string(comment))?;
+                }
+                Ok(())
+            }
             Statement::DropSemanticView { if_exists, name } => {
                 write!(
                     f,
