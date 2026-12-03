@@ -24212,32 +24212,16 @@ impl<'a> Parser<'a> {
 
     /// Parse a GRANT statement.
     pub fn parse_grant(&mut self) -> Result<Grant, ParserError> {
-        let (privileges, caller, on_account, objects) = if self
-            .dialect
-            .supports_grant_plan_on_dcm_project()
-            && ["PLAN", "ON", "DCM", "PROJECT"]
-                .iter()
-                .enumerate()
-                .all(|(index, word)| {
-                    self.peek_nth_word(index)
-                        .is_some_and(|token| token.eq_ignore_ascii_case(word))
-                })
-        {
-            for _ in 0..4 {
-                self.advance_token();
-            }
-            (
-                Privileges::Actions(vec![Action::SnowflakePrivilege("PLAN".to_string())]),
-                false,
-                false,
-                Some(GrantObjects::DcmProject(self.parse_object_name(false)?)),
-            )
-        } else {
-            let (privileges, caller) = self.parse_grant_privileges()?;
-            let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::TO]);
-            let objects = self.parse_grant_target_objects()?;
-            (privileges, caller, on_account, objects)
-        };
+        let (privileges, caller, on_account, objects) =
+            if self.parse_plan_on_dcm_project_prefix() {
+                let (privileges, objects) = self.parse_named_dcm_project_plan()?;
+                (privileges, false, false, objects)
+            } else {
+                let (privileges, caller) = self.parse_grant_privileges()?;
+                let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::TO]);
+                let objects = self.parse_grant_target_objects()?;
+                (privileges, caller, on_account, objects)
+            };
 
         self.expect_keyword_is(Keyword::TO)?;
         let grantees = self.parse_grantees()?;
@@ -24465,6 +24449,31 @@ impl<'a> Parser<'a> {
     ) -> Result<(Privileges, Option<GrantObjects>, bool), ParserError> {
         let (privileges, caller) = self.parse_grant_privileges()?;
         Ok((privileges, self.parse_grant_target_objects()?, caller))
+    }
+
+    fn parse_plan_on_dcm_project_prefix(&mut self) -> bool {
+        let words = ["PLAN", "ON", "DCM", "PROJECT"];
+        if !self.dialect.supports_grant_plan_on_dcm_project()
+            || !words.iter().enumerate().all(|(index, word)| {
+                self.peek_nth_word(index)
+                    .is_some_and(|token| token.eq_ignore_ascii_case(word))
+            })
+        {
+            return false;
+        }
+        for _ in words {
+            self.advance_token();
+        }
+        true
+    }
+
+    fn parse_named_dcm_project_plan(
+        &mut self,
+    ) -> Result<(Privileges, Option<GrantObjects>), ParserError> {
+        Ok((
+            Privileges::Actions(vec![Action::SnowflakePrivilege("PLAN".to_string())]),
+            Some(GrantObjects::DcmProject(self.parse_object_name(false)?)),
+        ))
     }
 
     fn parse_grant_privileges(&mut self) -> Result<(Privileges, bool), ParserError> {
@@ -25549,7 +25558,16 @@ impl<'a> Parser<'a> {
         let grant_option_for =
             self.parse_keywords(&[Keyword::GRANT, Keyword::OPTION, Keyword::FOR]);
 
-        let (privileges, objects, caller) = self.parse_grant_deny_revoke_privileges_objects()?;
+        let (privileges, objects, caller) =
+            if !grant_option_for && self.parse_plan_on_dcm_project_prefix() {
+                if self.peek_keyword(Keyword::NULL) {
+                    return self.expected_ref("DCM project name", self.peek_token_ref());
+                }
+                let (privileges, objects) = self.parse_named_dcm_project_plan()?;
+                (privileges, objects, false)
+            } else {
+                self.parse_grant_deny_revoke_privileges_objects()?
+            };
 
         self.expect_keyword_is(Keyword::FROM)?;
         let grantees = self.parse_grantees()?;
