@@ -5128,7 +5128,7 @@ impl<'a> Parser<'a> {
         } else if matches!(tok.token, Token::DoubleColon | Token::QuestionDoubleColon) {
             Ok(Expr::Cast {
                 kind: if tok.token == Token::QuestionDoubleColon {
-                    CastKind::QuestionDoubleColon
+                    CastKind::QuestionDoubleColon(tok.clone().into())
                 } else {
                     CastKind::DoubleColon
                 },
