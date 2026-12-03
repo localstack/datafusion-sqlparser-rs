@@ -7830,6 +7830,7 @@ fn parse_trigger_related_functions() {
             template: None,
             like: None,
             clone: None,
+            from_archive: None,
             comment: None,
             on_commit: None,
             on_cluster: None,
