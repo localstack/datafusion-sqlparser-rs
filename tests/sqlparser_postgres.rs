@@ -1185,6 +1185,7 @@ fn parse_drop_and_comment_collation_ast() {
             cascade: false,
             restrict: false,
             purge: false,
+            nopurge: false,
             temporary: false,
             table: None,
         }
@@ -1199,6 +1200,7 @@ fn parse_drop_and_comment_collation_ast() {
             cascade: false,
             restrict: false,
             purge: false,
+            nopurge: false,
             temporary: false,
             table: None,
         }
