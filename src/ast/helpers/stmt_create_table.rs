@@ -30,7 +30,7 @@ use crate::ast::{
     CreateTableOptions, DistStyle, DynamicTableCustomRefresh, DynamicTableStartAt, Expr, FileFormat, ForValues,
     HiveDistributionStyle, HiveFormat, Ident, InitializeKind, ObjectName, OnCommit,
     OneOrManyWithParens, Query, RefreshModeKind, RowAccessPolicy, SqliteTableOptions, Statement,
-    StorageLifecyclePolicy, StorageSerializationPolicy, TableConstraint, TableVersion, Tag,
+    StorageLifecyclePolicy, StorageSerializationPolicy, TableArchive, TableConstraint, TableVersion, Tag,
     WithData, WrappedCollection,
 };
 
@@ -125,6 +125,8 @@ pub struct CreateTableBuilder {
     pub like: Option<CreateTableLikeKind>,
     /// Optional `CLONE` source object name.
     pub clone: Option<ObjectName>,
+    /// Snowflake archive restore clause.
+    pub from_archive: Option<Box<TableArchive>>,
     /// Optional table version.
     pub version: Option<TableVersion>,
     /// Optional table comment.
@@ -293,6 +295,7 @@ impl CreateTableBuilder {
             template: None,
             like: None,
             clone: None,
+            from_archive: None,
             version: None,
             comment: None,
             on_commit: None,
@@ -833,6 +836,7 @@ impl CreateTableBuilder {
             template: self.template,
             like: self.like,
             clone: self.clone,
+            from_archive: self.from_archive,
             version: self.version,
             comment: self.comment,
             on_commit: self.on_commit,
@@ -956,6 +960,7 @@ impl From<CreateTable> for CreateTableBuilder {
             template: table.template,
             like: table.like,
             clone: table.clone,
+            from_archive: table.from_archive,
             version: table.version,
             comment: table.comment,
             on_commit: table.on_commit,
