@@ -1516,12 +1516,10 @@ impl SnowflakeDialect {
                         dynamic,
                         hybrid,
                         interactive,
+                        read_only,
                         parser,
                     )
-                    .map(|mut table| {
-                        table.read_only = read_only;
-                        table.into()
-                    }),
+                    .map(Into::into),
                 );
             } else if parser.parse_keyword(Keyword::DATABASE) {
                 if parser.parse_keyword(Keyword::ROLE) {
@@ -3938,6 +3936,7 @@ pub fn parse_create_table(
     dynamic: bool,
     hybrid: bool,
     interactive: bool,
+    read_only: bool,
     parser: &mut Parser,
 ) -> Result<CreateTable, ParserError> {
     let if_not_exists = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
@@ -3957,6 +3956,7 @@ pub fn parse_create_table(
         .hybrid(hybrid)
         .interactive(interactive)
         .hive_formats(None);
+    builder.read_only = read_only;
     if !(or_replace || or_alter || temporary || scoped || volatile || iceberg || dynamic || hybrid || interactive || global.is_some())
         && parser.parse_keywords(&[Keyword::FROM, Keyword::ARCHIVE, Keyword::OF]) {
         builder.from_archive = Some(Box::new(parse_table_archive(parser)?));
@@ -4053,18 +4053,28 @@ fn parse_table_copy_kinds(parser: &mut Parser) -> Result<Vec<CreateTableCopyKind
     Ok(kinds)
 }
 
-fn invalid_grant_list_member(parser: &mut Parser) -> Option<String> {
+fn invalid_table_copy_value(parser: &mut Parser, ordinary_table: bool) -> Option<Expr> {
     let members = parser.parse_comma_separated(Parser::parse_identifier).ok()?;
     parser.expect_token(&Token::RParen).ok()?;
-    if !members.iter().any(|member| {
-        member.quote_style.is_none() && member.value.eq_ignore_ascii_case("GRANTS")
-    }) {
+    let is_member = |member: &Ident, name: &str| {
+        member.quote_style.is_none() && member.value.eq_ignore_ascii_case(name)
+    };
+    if ordinary_table
+        && members.iter().any(|member| is_member(member, "NULL"))
+        && members.iter().any(|member| is_member(member, "COMMENTS"))
+        && members
+            .iter()
+            .all(|member| is_member(member, "COMMENTS") || is_member(member, "NULL"))
+    {
+        return Some(Expr::Value(Value::Null.into()));
+    }
+    if !members.iter().any(|member| is_member(member, "GRANTS")) {
         return None;
     }
     members
         .into_iter()
         .find(|member| member.quote_style.is_some() || table_copy_kind(&member.value).is_none())
-        .map(|member| member.value.to_ascii_uppercase())
+        .map(|member| Expr::Value(Value::SingleQuotedString(member.value.to_ascii_uppercase()).into()))
 }
 
 fn parse_table_archive(parser: &mut Parser) -> Result<crate::ast::TableArchive, ParserError> {
@@ -4086,6 +4096,13 @@ fn parse_create_table_clauses(
     mut deferred_lag_error: Option<&mut Option<ParserError>>,
 ) -> Result<(CreateTableBuilder, bool, Option<usize>), ParserError> {
     let header_only = refresh_clauses.is_some();
+    let ordinary_table = !(parser.snowflake_event_table_surrogate
+        || builder.procedure_scoped
+        || builder.iceberg
+        || builder.dynamic
+        || builder.hybrid
+        || builder.interactive
+        || builder.read_only);
 
     // Snowflake does not enforce order of the parameters in the statement. The parser needs to
     // parse the statement in a loop.
@@ -4139,8 +4156,7 @@ fn parse_create_table_clauses(
                                     continue;
                                 }
                                 Err(error) => {
-                                    let member = invalid_grant_list_member(parser).ok_or(error)?;
-                                    Expr::Value(Value::SingleQuotedString(member).into())
+                                    invalid_table_copy_value(parser, ordinary_table).ok_or(error)?
                                 }
                             }
                         }
