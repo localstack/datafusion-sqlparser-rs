@@ -7932,32 +7932,55 @@ fn parse_alter_storage_lifecycle_policy(parser: &mut Parser) -> Result<Statement
     let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
     let name = parser.parse_object_name(false)?;
     parser.expect_keyword(Keyword::SET)?;
-    let tier_first = parser.parse_keyword(Keyword::ARCHIVE_TIER);
-    let tier = |parser: &mut Parser| {
-        parser.expect_token(&Token::Eq)?;
-        parser.parse_identifier()
+    let first_property = parser.peek_token();
+    let (mut archive_tier, mut archive_for_days, mut comment) = (None, None, None);
+    let mut comma = false;
+    loop {
+        let property = parser.peek_token();
+        match parser.parse_one_of_keywords(&[
+            Keyword::ARCHIVE_TIER,
+            Keyword::ARCHIVE_FOR_DAYS,
+            Keyword::COMMENT,
+        ]) {
+            Some(Keyword::ARCHIVE_TIER) if archive_tier.is_none() => {
+                parser.expect_token(&Token::Eq)?;
+                archive_tier = Some(parser.parse_identifier()?);
+            }
+            Some(Keyword::ARCHIVE_FOR_DAYS) if archive_for_days.is_none() => {
+                parser.expect_token(&Token::Eq)?;
+                archive_for_days = Some(parser.parse_number()?.to_string());
+            }
+            Some(Keyword::COMMENT) if comment.is_none() => {
+                parser.expect_token(&Token::Eq)?;
+                let value = parser.next_token();
+                let Token::SingleQuotedString(text) = value.token else {
+                    return parser.expected("a single-quoted string", value);
+                };
+                comment = Some(text);
+            }
+            None if archive_for_days.is_some()
+                && comment.is_some()
+                && matches!(&property.token, Token::Word(word) if matches!(word.keyword, Keyword::BODY | Keyword::TAG)) =>
+            {
+                return parser.expected("a standalone BODY or TAG clause", first_property);
+            }
+            None if !comma => break,
+            _ => return parser.expected("a distinct archive property or COMMENT", property),
+        }
+        comma = parser.consume_token(&Token::Comma);
+    }
+    let Some(archive_for_days) = archive_for_days else {
+        return parser.expected_ref("ARCHIVE_FOR_DAYS", parser.peek_token_ref());
     };
-    let days = |parser: &mut Parser| -> Result<String, ParserError> {
-        parser.expect_token(&Token::Eq)?;
-        Ok(parser.parse_number()?.to_string())
-    };
-    let (archive_tier, archive_for_days) = if tier_first {
-        let archive_tier = tier(parser)?;
-        let _ = parser.consume_token(&Token::Comma);
-        parser.expect_keyword(Keyword::ARCHIVE_FOR_DAYS)?;
-        (archive_tier, days(parser)?)
-    } else {
-        parser.expect_keyword(Keyword::ARCHIVE_FOR_DAYS)?;
-        let archive_for_days = days(parser)?;
-        let _ = parser.consume_token(&Token::Comma);
-        parser.expect_keyword(Keyword::ARCHIVE_TIER)?;
-        (tier(parser)?, archive_for_days)
-    };
+    if archive_tier.is_none() && comment.is_none() {
+        return parser.expected_ref("ARCHIVE_TIER or COMMENT", parser.peek_token_ref());
+    }
     Ok(Statement::AlterStorageLifecyclePolicy {
         if_exists,
         name,
         archive_tier,
         archive_for_days,
+        comment,
     })
 }
 
