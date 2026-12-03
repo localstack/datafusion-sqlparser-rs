@@ -1921,6 +1921,10 @@ impl Dialect for SnowflakeDialect {
         true
     }
 
+    fn supports_grant_plan_on_dcm_project(&self) -> bool {
+        true
+    }
+
     fn supports_qualified_dollar_variables(&self) -> bool {
         true
     }
