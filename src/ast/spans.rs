@@ -653,7 +653,7 @@ impl Spanned for Statement {
             Statement::AlterSemanticView { .. } => Span::empty(),
             Statement::AlterStorageLifecyclePolicy {
                 name, archive_tier, ..
-            } => name.span().union(&archive_tier.span),
+            } => archive_tier.as_ref().map_or_else(|| name.span(), |tier| name.span().union(&tier.span)),
             Statement::AlterStorageLifecyclePolicyUnset { name, .. } => name.span(),
             Statement::DropSemanticView { .. } => Span::empty(),
             Statement::DescribeSemanticView { .. } => Span::empty(),
