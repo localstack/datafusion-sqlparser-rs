@@ -838,7 +838,7 @@ pub enum CastKind {
     /// `<expr>::<datatype>`, shorthand for `CAST(<expr> AS <datatype>)`.
     DoubleColon,
     /// `<expr>?::<datatype>`, shorthand for `TRY_CAST(<expr> AS <datatype>)`.
-    QuestionDoubleColon,
+    QuestionDoubleColon(AttachedToken),
 }
 
 /// `MATCH` type for constraint references
@@ -2163,7 +2163,7 @@ impl fmt::Display for Expr {
                 CastKind::DoubleColon => {
                     write!(f, "{expr}::{data_type}")
                 }
-                CastKind::QuestionDoubleColon => {
+                CastKind::QuestionDoubleColon(_) => {
                     write!(f, "{expr}?::{data_type}")
                 }
             },
