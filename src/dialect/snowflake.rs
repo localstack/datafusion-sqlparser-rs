@@ -50,7 +50,8 @@ use crate::ast::{
     SemanticViewDistinctRange, SemanticViewExpr, SemanticViewImmutableWhere,
     SemanticViewNonAdditiveDimension,
     SemanticViewRelationship, SemanticViewTable, SetExpr, ShowKeysKind, ShowObjects,
-    ShowPolicyEntity, ShowSemanticElementKind, ShowStatementFilterPosition, ShowStatementOptions,
+    ShowPolicyEntity, ShowSemanticElementKind, ShowSemanticLimitSyntax,
+    ShowStatementFilterPosition, ShowStatementOptions,
     SqlOption, Statement, StorageLifecyclePolicy, StorageSerializationPolicy, TableObject, Tag,
     TagsColumnOption, Value, ValueWithSpan, WrappedCollection,
 };
@@ -9159,22 +9160,47 @@ fn parse_show_semantic_elements(
         None
     };
     let starts_with = parser.maybe_parse_show_stmt_starts_with()?;
-    let limit = if kind == ShowSemanticElementKind::Facts {
+    let (limit, limit_syntax) = if kind == ShowSemanticElementKind::Dimensions
+        && for_metric.is_none()
+        && parser.parse_keyword(Keyword::LIMIT)
+    {
+        if parser.parse_keyword(Keyword::ALL) {
+            (
+                None,
+                Some(ShowSemanticLimitSyntax::All(parser.get_current_token().span)),
+            )
+        } else {
+            let next = parser.peek_token_ref();
+            match next.token {
+                Token::EOF => (
+                    None,
+                    Some(ShowSemanticLimitSyntax::Missing(parser.get_current_token().span)),
+                ),
+                Token::SemiColon => (None, Some(ShowSemanticLimitSyntax::Semicolon(next.span))),
+                Token::Minus => {
+                    let span = next.span;
+                    (Some(parser.parse_expr()?), Some(ShowSemanticLimitSyntax::LeadingMinus(span)))
+                }
+                _ => (Some(parser.parse_expr()?), None),
+            }
+        }
+    } else if kind == ShowSemanticElementKind::Facts {
         if parser.parse_keyword(Keyword::LIMIT) {
             if parser.peek_token_ref().token == Token::EOF {
                 return parser.expected_ref("SHOW SEMANTIC FACTS limit operand", parser.peek_token_ref());
             }
-            Some(parser.parse_expr()?)
+            (Some(parser.parse_expr()?), None)
         } else {
-            None
+            (None, None)
         }
     } else {
-        parser.maybe_parse_show_stmt_limit()?
+        (parser.maybe_parse_show_stmt_limit()?, None)
     };
     let limit_from = parser.maybe_parse_show_stmt_from()?;
     Ok(Statement::ShowSemanticElements {
         kind,
         for_metric,
+        limit_syntax,
         show_options: ShowStatementOptions {
             filter_position,
             show_in,
