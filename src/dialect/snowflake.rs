@@ -3941,7 +3941,7 @@ pub fn parse_create_table(
     let if_not_exists = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
     let table_name = parser.parse_object_name(false)?;
 
-    let builder = CreateTableBuilder::new(table_name)
+    let mut builder = CreateTableBuilder::new(table_name)
         .or_replace(or_replace)
         .or_alter(or_alter)
         .if_not_exists(if_not_exists)
@@ -3955,6 +3955,11 @@ pub fn parse_create_table(
         .hybrid(hybrid)
         .interactive(interactive)
         .hive_formats(None);
+    if !(or_replace || or_alter || temporary || scoped || volatile || iceberg || dynamic || hybrid || interactive || global.is_some())
+        && parser.parse_keywords(&[Keyword::FROM, Keyword::ARCHIVE, Keyword::OF]) {
+        builder.from_archive = Some(Box::new(parse_table_archive(parser)?));
+        return Ok(builder.build());
+    }
     let plain_dynamic = dynamic
         && !(or_replace
             || or_alter
@@ -4015,6 +4020,17 @@ pub fn parse_create_table_ctas_header(
     Some(CreateTableCtasHeader {
         clauses: clauses_start..query_as?,
         refresh_clauses,
+    })
+}
+
+fn parse_table_archive(parser: &mut Parser) -> Result<crate::ast::TableArchive, ParserError> {
+    let source = parser.parse_object_name(false)?;
+    let alias = parser.parse_optional_alias(&[Keyword::WHERE])?;
+    parser.expect_keyword_is(Keyword::WHERE)?;
+    Ok(crate::ast::TableArchive {
+        source,
+        alias,
+        predicate: Box::new(parser.parse_expr()?),
     })
 }
 
