@@ -6581,6 +6581,8 @@ pub enum Statement {
         for_metric: Option<ObjectName>,
         /// Options controlling the SHOW output (filter, `IN <scope>`, etc.).
         show_options: ShowStatementOptions,
+        /// LIMIT syntax information not preserved by the count expression.
+        limit_syntax: Option<ShowSemanticLimitSyntax>,
     },
     /// ```sql
     /// CREATE [OR REPLACE] SESSION POLICY [IF NOT EXISTS] <name>
@@ -11167,37 +11169,43 @@ impl fmt::Display for Statement {
                 kind,
                 for_metric,
                 show_options,
+                limit_syntax,
             } => {
                 write!(f, "SHOW SEMANTIC {kind}")?;
-                match for_metric {
-                    None => write!(f, "{show_options}"),
-                    Some(metric) => {
-                        // `FOR METRIC` sits between the `IN` scope and the
-                        // `STARTS WITH` / `LIMIT` filters, so the monolithic
-                        // `ShowStatementOptions` Display can't be reused whole.
-                        if let Some(
-                            ShowStatementFilterPosition::Infix(filter)
-                            | ShowStatementFilterPosition::Suffix(filter),
-                        ) = &show_options.filter_position
-                        {
-                            write!(f, " {filter}")?;
-                        }
-                        if let Some(show_in) = &show_options.show_in {
-                            write!(f, " {show_in}")?;
-                        }
-                        write!(f, " FOR METRIC {metric}")?;
-                        if let Some(starts_with) = &show_options.starts_with {
-                            write!(f, " STARTS WITH {starts_with}")?;
-                        }
+                if for_metric.is_none()
+                    && matches!(limit_syntax, None | Some(ShowSemanticLimitSyntax::LeadingMinus(_)))
+                {
+                    return write!(f, "{show_options}");
+                }
+                if let Some(
+                    ShowStatementFilterPosition::Infix(filter)
+                    | ShowStatementFilterPosition::Suffix(filter),
+                ) = &show_options.filter_position
+                {
+                    write!(f, " {filter}")?;
+                }
+                if let Some(show_in) = &show_options.show_in {
+                    write!(f, " {show_in}")?;
+                }
+                if let Some(metric) = for_metric {
+                    write!(f, " FOR METRIC {metric}")?;
+                }
+                if let Some(starts_with) = &show_options.starts_with {
+                    write!(f, " STARTS WITH {starts_with}")?;
+                }
+                match limit_syntax {
+                    Some(ShowSemanticLimitSyntax::All(_)) => write!(f, " LIMIT ALL")?,
+                    Some(ShowSemanticLimitSyntax::Missing(_) | ShowSemanticLimitSyntax::Semicolon(_)) => write!(f, " LIMIT")?,
+                    None | Some(ShowSemanticLimitSyntax::LeadingMinus(_)) => {
                         if let Some(limit) = &show_options.limit {
                             write!(f, " LIMIT {limit}")?;
                         }
-                        if let Some(from) = &show_options.limit_from {
-                            write!(f, " FROM {from}")?;
-                        }
-                        Ok(())
                     }
                 }
+                if let Some(from) = &show_options.limit_from {
+                    write!(f, " FROM {from}")?;
+                }
+                Ok(())
             }
             Statement::CreateSessionPolicy {
                 or_replace,
@@ -17665,6 +17673,21 @@ pub enum ShowSemanticElementKind {
     Facts,
     /// `SHOW SEMANTIC METRICS`.
     Metrics,
+}
+
+/// LIMIT syntax information for SHOW SEMANTIC DIMENSIONS diagnostics.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum ShowSemanticLimitSyntax {
+    /// The span of the explicit ALL operand.
+    All(Span),
+    /// The span of the LIMIT keyword when there is no operand at EOF.
+    Missing(Span),
+    /// The span of the statement separator following LIMIT without an operand.
+    Semicolon(Span),
+    /// The span of the sign at the start of an explicit count expression.
+    LeadingMinus(Span),
 }
 
 impl fmt::Display for ShowSemanticElementKind {
