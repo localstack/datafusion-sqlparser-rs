@@ -910,6 +910,7 @@ impl Spanned for CreateTable {
             sqlite_table_options: _, // keywords, no span
             like: _,
             clone,
+            from_archive,
             comment: _, // todo, no span
             on_commit: _,
             on_cluster: _,   // todo, clickhouse specific
@@ -991,6 +992,11 @@ impl Spanned for CreateTable {
                         .chain(value.start_at.iter().map(|anchor| anchor.span()))
                 }))
                 .chain(clone.iter().map(|i| i.span()))
+                .chain(from_archive.iter().flat_map(|archive| {
+                    core::iter::once(archive.source.span())
+                        .chain(archive.alias.iter().map(|ident| ident.span))
+                        .chain(core::iter::once(archive.predicate.span()))
+                }))
                 .chain(partition_of.iter().map(|i| i.span()))
                 .chain(for_values.iter().map(|i| i.span()))
                 .chain(of_type.iter().map(|i| i.span())),

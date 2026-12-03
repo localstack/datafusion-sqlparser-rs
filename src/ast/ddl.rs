@@ -5085,6 +5085,19 @@ impl fmt::Display for VirtualTableModuleArgument {
     }
 }
 
+/// Source and required filter of a Snowflake archive restore.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct TableArchive {
+    /// Table whose archive is restored.
+    pub source: ObjectName,
+    /// Optional qualifier in the predicate.
+    pub alias: Option<Ident>,
+    /// Required `WHERE` expression.
+    pub predicate: Box<Expr>,
+}
+
 /// A member of the Snowflake CREATE TABLE `COPY = (...)` clause.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -5179,6 +5192,8 @@ pub struct CreateTable {
     pub like: Option<CreateTableLikeKind>,
     /// `CLONE` clause
     pub clone: Option<ObjectName>,
+    /// Snowflake `FROM ARCHIVE OF` source, alias and required predicate.
+    pub from_archive: Option<Box<TableArchive>>,
     /// Table version (for systems that support versioned tables)
     pub version: Option<TableVersion>,
     /// For Hive dialect, the table comment is after the column definitions without `=`,
@@ -5464,6 +5479,7 @@ impl fmt::Display for CreateTable {
             && self.custom_refresh.is_none()
             && self.like.is_none()
             && self.clone.is_none()
+            && self.from_archive.is_none()
             && self.partition_of.is_none()
             && self.of_type.is_none()
             && !self.iceberg
@@ -5490,6 +5506,14 @@ impl fmt::Display for CreateTable {
 
         if let Some(c) = &self.clone {
             write!(f, " CLONE {c}")?;
+        }
+
+        if let Some(archive) = &self.from_archive {
+            write!(f, " FROM ARCHIVE OF {}", archive.source)?;
+            if let Some(alias) = &archive.alias {
+                write!(f, " AS {alias}")?;
+            }
+            write!(f, " WHERE {}", archive.predicate)?;
         }
 
         if let Some(version) = &self.version {
