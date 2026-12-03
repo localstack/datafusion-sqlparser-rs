@@ -29039,7 +29039,8 @@ impl<'a> Parser<'a> {
         })
     }
 
-    pub(crate) fn maybe_parse_show_stmt_in(
+    /// Parse the optional scope in a `SHOW` statement.
+    pub fn maybe_parse_show_stmt_in(
         &mut self,
     ) -> Result<Option<ShowStatementIn>, ParserError> {
         let clause = match self.parse_one_of_keywords(&[Keyword::FROM, Keyword::IN]) {
@@ -29135,7 +29136,8 @@ impl<'a> Parser<'a> {
         }))
     }
 
-    pub(crate) fn maybe_parse_show_stmt_starts_with(
+    /// Parse the optional `STARTS WITH` clause in a `SHOW` statement.
+    pub fn maybe_parse_show_stmt_starts_with(
         &mut self,
     ) -> Result<Option<ValueWithSpan>, ParserError> {
         if self.parse_keywords(&[Keyword::STARTS, Keyword::WITH]) {
