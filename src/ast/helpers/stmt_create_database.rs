@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use sqlparser_derive::{Visit, VisitMut};
 
 use crate::ast::{
-    CatalogSyncNamespaceMode, ContactEntry, ObjectName, SqlOption, Statement,
+    CatalogSyncNamespaceMode, ContactEntry, DatabaseReplica, ObjectName, SqlOption, Statement,
     StorageSerializationPolicy, TableVersion, Tag,
 };
 use crate::parser::ParserError;
@@ -120,6 +120,8 @@ pub struct CreateDatabaseBuilder {
     pub from_share: Option<ObjectName>,
     /// Global name of an imported data exchange listing.
     pub from_listing: Option<String>,
+    /// `AS REPLICA OF` source and its optional retention expression.
+    pub replica_of: Option<DatabaseReplica>,
 }
 
 impl CreateDatabaseBuilder {
@@ -160,6 +162,7 @@ impl CreateDatabaseBuilder {
             with_contacts: None,
             from_share: None,
             from_listing: None,
+            replica_of: None,
         }
     }
 
@@ -340,6 +343,7 @@ impl CreateDatabaseBuilder {
             with_contacts: self.with_contacts,
             from_share: self.from_share,
             from_listing: self.from_listing,
+            replica_of: self.replica_of,
         }
     }
 }
@@ -378,6 +382,7 @@ impl TryFrom<Statement> for CreateDatabaseBuilder {
                 with_contacts,
                 from_share,
                 from_listing,
+                replica_of,
                 linked_catalog,
                 catalog_case_sensitivity,
             } => Ok(Self {
@@ -409,6 +414,7 @@ impl TryFrom<Statement> for CreateDatabaseBuilder {
                 with_contacts,
                 from_share,
                 from_listing,
+                replica_of,
                 linked_catalog,
                 catalog_case_sensitivity,
             }),

@@ -37,7 +37,7 @@ use crate::ast::{
     BackupPolicyPhase, BackupSetTargetKind, CatalogRestAuthentication, CatalogRestConfig,
     CatalogSource, CatalogSyncNamespaceMode, CatalogTableFormat, ColumnOption, ColumnPolicy,
     ColumnPolicyProperty, ContactEntry, CopyIntoSnowflakeKind, CreateFunction, CreateFunctionBody,
-    CreateSemanticView, CreateTable, CreateTableCopyKind, CreateTableLikeKind, DollarQuotedString,
+    CreateSemanticView, CreateTable, CreateTableCopyKind, CreateTableLikeKind, DatabaseReplica, DollarQuotedString,
     DynamicTableStartAt, Expr, ExternalAccessAllowedList, ExternalFunctionCompression, ExternalFunctionHeader,
     ExternalFunctionParams, ExternalTablePartitionColumn, ExternalVolumeEncryption,
     ExternalVolumeStorageLocation, FunctionArg, FunctionArgExpr, FunctionBehavior, FunctionCalledOnNull, FunctionReturnType,
@@ -4754,6 +4754,26 @@ pub fn parse_create_database(
         .or_replace(or_replace)
         .transient(transient)
         .if_not_exists(if_not_exists);
+
+    if !or_replace
+        && !if_not_exists
+        && !transient
+        && parser.parse_keywords(&[Keyword::AS, Keyword::REPLICA, Keyword::OF])
+    {
+        let source = parser.peek_token();
+        if source.token == Token::EOF || parser.peek_keyword(Keyword::NULL) {
+            return parser.expected("database replica source", source);
+        }
+        let source = parser.parse_object_name(false)?;
+        let retention = if parser.parse_keyword(Keyword::DATA_RETENTION_TIME_IN_DAYS) {
+            parser.expect_token(&Token::Eq)?;
+            Some(parser.parse_expr()?)
+        } else {
+            None
+        };
+        builder.replica_of = Some(DatabaseReplica { source, retention });
+        return Ok(builder.build());
+    }
 
     loop {
         let next_token = parser.next_token();
