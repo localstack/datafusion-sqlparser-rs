@@ -5127,6 +5127,26 @@ pub enum CreateTableCopyKind {
     Grants,
 }
 
+impl CreateTableCopyKind {
+    /// Recognize a metadata kind from a COPY list member.
+    pub fn from_member(member: &Expr) -> Option<Self> {
+        let name = match member {
+            Expr::Identifier(ident) => &ident.value,
+            Expr::Value(value) => match &value.value {
+                Value::SingleQuotedString(name) => name,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        match name.to_ascii_uppercase().as_str() {
+            "COMMENTS" => Some(Self::Comments),
+            "TAGS" => Some(Self::Tags),
+            "GRANTS" => Some(Self::Grants),
+            _ => None,
+        }
+    }
+}
+
 impl fmt::Display for CreateTableCopyKind {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(match self {
