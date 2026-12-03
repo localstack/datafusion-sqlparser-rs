@@ -11506,6 +11506,7 @@ fn test_revoke() {
             grantees,
             granted_by,
             cascade,
+            on_account: false,
         }) => {
             assert!(!caller);
             assert_eq!(
@@ -11536,6 +11537,7 @@ fn test_revoke_with_cascade() {
             grantees,
             granted_by,
             cascade,
+            on_account: false,
         }) => {
             assert!(!caller);
             assert_eq!(
