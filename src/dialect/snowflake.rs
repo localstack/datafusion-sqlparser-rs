@@ -3470,6 +3470,7 @@ fn parse_create_external_function(
         security: None,
         leakproof: None,
         window: false,
+        transform_types: vec![],
         cost: None,
         rows: None,
         support: None,
