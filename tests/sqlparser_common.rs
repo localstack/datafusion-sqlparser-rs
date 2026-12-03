@@ -24216,7 +24216,7 @@ fn parse_try_cast_shortcut() {
     assert_eq!(
         dialects.expr_parses_to("v ?:: INT", "v?::INT"),
         Expr::Cast {
-            kind: CastKind::QuestionDoubleColon,
+            kind: CastKind::QuestionDoubleColon(AttachedToken::empty()),
             expr: Box::new(Expr::Identifier(Ident::new("v"))),
             data_type: DataType::Int(None),
             format: None,

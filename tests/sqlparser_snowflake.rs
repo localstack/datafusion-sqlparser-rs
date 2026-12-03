@@ -11954,3 +11954,26 @@ fn open_cursor_using() {
         );
     }
 }
+
+#[test]
+fn postfix_try_cast_keeps_operator_span() {
+    let expr = Parser::new(&SnowflakeDialect {})
+        .try_with_sql("[]?::INT")
+        .unwrap()
+        .parse_expr()
+        .unwrap();
+    let Expr::Cast {
+        kind: CastKind::QuestionDoubleColon(operator),
+        ..
+    } = expr
+    else {
+        panic!("expected a postfix try cast, got {expr:?}");
+    };
+    assert_eq!(
+        operator.0,
+        TokenWithSpan::new(
+            Token::QuestionDoubleColon,
+            Span::new(Location::new(1, 3), Location::new(1, 6)),
+        ),
+    );
+}
