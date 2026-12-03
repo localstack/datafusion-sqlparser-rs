@@ -4023,6 +4023,48 @@ pub fn parse_create_table_ctas_header(
     })
 }
 
+fn table_copy_kind(name: &str) -> Option<CreateTableCopyKind> {
+    match name.to_ascii_uppercase().as_str() {
+        "COMMENTS" => Some(CreateTableCopyKind::Comments),
+        "TAGS" => Some(CreateTableCopyKind::Tags),
+        "GRANTS" => Some(CreateTableCopyKind::Grants),
+        _ => None,
+    }
+}
+
+fn parse_table_copy_kinds(parser: &mut Parser) -> Result<Vec<CreateTableCopyKind>, ParserError> {
+    let mut kinds = Vec::new();
+    loop {
+        let member = parser.next_token();
+        match &member.token {
+            Token::Word(word) if word.quote_style.is_none() => match table_copy_kind(&word.value) {
+                Some(kind) => kinds.push(kind),
+                None => return parser.expected("COMMENTS, TAGS or GRANTS", member),
+            },
+            _ => return parser.expected("COMMENTS, TAGS or GRANTS", member),
+        }
+        if !parser.consume_token(&Token::Comma) {
+            break;
+        }
+    }
+    parser.expect_token(&Token::RParen)?;
+    Ok(kinds)
+}
+
+fn invalid_grant_list_member(parser: &mut Parser) -> Option<String> {
+    let members = parser.parse_comma_separated(Parser::parse_identifier).ok()?;
+    parser.expect_token(&Token::RParen).ok()?;
+    if !members.iter().any(|member| {
+        member.quote_style.is_none() && member.value.eq_ignore_ascii_case("GRANTS")
+    }) {
+        return None;
+    }
+    members
+        .into_iter()
+        .find(|member| member.quote_style.is_some() || table_copy_kind(&member.value).is_none())
+        .map(|member| member.value.to_ascii_uppercase())
+}
+
 fn parse_table_archive(parser: &mut Parser) -> Result<crate::ast::TableArchive, ParserError> {
     let source = parser.parse_object_name(false)?;
     let alias = parser.parse_optional_alias(&[Keyword::WHERE])?;
@@ -4050,6 +4092,7 @@ fn parse_create_table_clauses(
     // accepted by Snowflake
 
     let mut plain_options = vec![];
+    let mut saw_copy_list = false;
     let mut saw_clone = false;
     let mut clone_source_error = None;
     let mut conflicting_source = None;
@@ -4075,32 +4118,35 @@ fn parse_create_table_clauses(
                         || builder.iceberg
                         || builder.hybrid
                         || builder.interactive
-                        || !builder.copy_metadata.is_empty()
+                        || saw_copy_list
                     {
                         return parser.expected("COPY GRANTS", next_token);
                     }
+                    saw_copy_list = true;
                     parser.expect_token(&Token::Eq)?;
-                    parser.expect_token(&Token::LParen)?;
-                    loop {
-                        let member = parser.next_token();
-                        let Token::Word(word) = &member.token else {
-                            return parser.expected("COMMENTS, TAGS or GRANTS", member);
-                        };
-                        if word.quote_style.is_some() {
-                            return parser.expected("COMMENTS, TAGS or GRANTS", member);
+                    let value = if parser.peek_keyword(Keyword::NULL) {
+                        Expr::Value(parser.parse_value()?)
+                    } else {
+                        parser.expect_token(&Token::LParen)?;
+                        if parser.consume_token(&Token::RParen) {
+                            Expr::Tuple(vec![])
+                        } else {
+                            match parser.try_parse(parse_table_copy_kinds) {
+                                Ok(kinds) => {
+                                    builder.copy_metadata = kinds;
+                                    continue;
+                                }
+                                Err(error) => {
+                                    let member = invalid_grant_list_member(parser).ok_or(error)?;
+                                    Expr::Value(Value::SingleQuotedString(member).into())
+                                }
+                            }
                         }
-                        let kind = match word.value.to_ascii_uppercase().as_str() {
-                            "COMMENTS" => CreateTableCopyKind::Comments,
-                            "TAGS" => CreateTableCopyKind::Tags,
-                            "GRANTS" => CreateTableCopyKind::Grants,
-                            _ => return parser.expected("COMMENTS, TAGS or GRANTS", member),
-                        };
-                        builder.copy_metadata.push(kind);
-                        if !parser.consume_token(&Token::Comma) {
-                            break;
-                        }
-                    }
-                    parser.expect_token(&Token::RParen)?;
+                    };
+                    plain_options.push(SqlOption::KeyValue {
+                        key: word.clone().into_ident(next_token.span).into(),
+                        value,
+                    });
                 }
                 Keyword::COPY => {
                     parser.expect_keyword_is(Keyword::GRANTS)?;
