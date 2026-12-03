@@ -9136,7 +9136,18 @@ fn parse_show_semantic_elements(
         None
     };
     let starts_with = parser.maybe_parse_show_stmt_starts_with()?;
-    let limit = parser.maybe_parse_show_stmt_limit()?;
+    let limit = if kind == ShowSemanticElementKind::Facts {
+        if parser.parse_keyword(Keyword::LIMIT) {
+            if parser.peek_token_ref().token == Token::EOF {
+                return parser.expected_ref("SHOW SEMANTIC FACTS limit operand", parser.peek_token_ref());
+            }
+            Some(parser.parse_expr()?)
+        } else {
+            None
+        }
+    } else {
+        parser.maybe_parse_show_stmt_limit()?
+    };
     let limit_from = parser.maybe_parse_show_stmt_from()?;
     Ok(Statement::ShowSemanticElements {
         kind,
