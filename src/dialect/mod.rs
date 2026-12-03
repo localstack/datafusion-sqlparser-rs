@@ -931,6 +931,11 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Does the dialect support `GRANT PLAN ON DCM PROJECT`?
+    fn supports_grant_plan_on_dcm_project(&self) -> bool {
+        false
+    }
+
     /// Does the dialect support the `MATCH() AGAINST()` syntax?
     fn supports_match_against(&self) -> bool {
         false

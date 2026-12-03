@@ -24,7 +24,7 @@ use sqlparser::ast::helpers::key_value_options::{
 };
 use sqlparser::ast::helpers::stmt_data_loading::{StageLoadSelectItem, StageLoadSelectItemKind};
 use sqlparser::ast::*;
-use sqlparser::dialect::{Dialect, GenericDialect, SnowflakeDialect};
+use sqlparser::dialect::{Dialect, GenericDialect, PostgreSqlDialect, SnowflakeDialect};
 use sqlparser::parser::{Parser, ParserError, ParserOptions};
 use sqlparser::tokenizer::*;
 use test_utils::*;
@@ -5777,6 +5777,32 @@ fn test_grant_account_object_privileges() {
                 snowflake_and_generic().verified_stmt(&sql);
             }
         }
+    }
+
+    let plan_seed = include_str!("../fuzz/fuzz_seeds/snowflake_lav9609_grant_dcm_project_plan.sql");
+    for (sql, canonical) in [
+        (plan_seed, "GRANT PLAN ON DCM PROJECT p TO ROLE r"),
+        (
+            "grant plan on dcm project s.p to role r;",
+            "GRANT PLAN ON DCM PROJECT s.p TO ROLE r",
+        ),
+        (
+            "GRANT PLAN ON DCM PROJECT db.s.p TO DATABASE ROLE db.r;",
+            "GRANT PLAN ON DCM PROJECT db.s.p TO DATABASE ROLE db.r",
+        ),
+        (
+            r#"GRANT PLAN ON DCM PROJECT "Mixed.Case" TO ROLE r;"#,
+            r#"GRANT PLAN ON DCM PROJECT "Mixed.Case" TO ROLE r"#,
+        ),
+    ] {
+        snowflake().one_statement_parses_to(sql, canonical);
+    }
+
+    for dialect in [&PostgreSqlDialect {} as &dyn Dialect, &GenericDialect {}] {
+        assert_eq!(
+            Parser::parse_sql(dialect, plan_seed).unwrap_err().to_string(),
+            "sql parser error: Expected: TO, found: PROJECT at Line: 1, Column: 19"
+        );
     }
 }
 

@@ -24086,9 +24086,32 @@ impl<'a> Parser<'a> {
 
     /// Parse a GRANT statement.
     pub fn parse_grant(&mut self) -> Result<Grant, ParserError> {
-        let (privileges, caller) = self.parse_grant_privileges()?;
-        let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::TO]);
-        let objects = self.parse_grant_target_objects()?;
+        let (privileges, caller, on_account, objects) = if self
+            .dialect
+            .supports_grant_plan_on_dcm_project()
+            && ["PLAN", "ON", "DCM", "PROJECT"]
+                .iter()
+                .enumerate()
+                .all(|(index, word)| {
+                    self.peek_nth_word(index)
+                        .is_some_and(|token| token.eq_ignore_ascii_case(word))
+                })
+        {
+            for _ in 0..4 {
+                self.advance_token();
+            }
+            (
+                Privileges::Actions(vec![Action::SnowflakePrivilege("PLAN".to_string())]),
+                false,
+                false,
+                Some(GrantObjects::DcmProject(self.parse_object_name(false)?)),
+            )
+        } else {
+            let (privileges, caller) = self.parse_grant_privileges()?;
+            let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::TO]);
+            let objects = self.parse_grant_target_objects()?;
+            (privileges, caller, on_account, objects)
+        };
 
         self.expect_keyword_is(Keyword::TO)?;
         let grantees = self.parse_grantees()?;
