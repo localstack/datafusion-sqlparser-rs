@@ -4701,6 +4701,8 @@ pub enum Statement {
         /// Hive allows you specify whether the table's stored data will be
         /// deleted along with the dropped table
         purge: bool,
+        /// Whether `DROP ICEBERG TABLE` explicitly disables purging.
+        nopurge: bool,
         /// MySQL-specific "TEMPORARY" keyword
         temporary: bool,
         /// MySQL-specific drop index syntax, which requires table specification
@@ -9517,19 +9519,22 @@ impl fmt::Display for Statement {
                 cascade,
                 restrict,
                 purge,
+                nopurge,
                 temporary,
                 table,
             } => {
                 write!(
                     f,
-                    "DROP {}{}{} {}{}{}{}",
+                    "DROP {}{}{}{} {}{}{}{}{}",
                     if *temporary { "TEMPORARY " } else { "" },
+                    if *nopurge { "ICEBERG " } else { "" },
                     object_type,
                     if *if_exists { " IF EXISTS" } else { "" },
                     display_comma_separated(names),
                     if *cascade { " CASCADE" } else { "" },
                     if *restrict { " RESTRICT" } else { "" },
                     if *purge { " PURGE" } else { "" },
+                    if *nopurge { " NOPURGE" } else { "" },
                 )?;
                 if let Some(table_name) = table.as_ref() {
                     write!(f, " ON {table_name}")?;
