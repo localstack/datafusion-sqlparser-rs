@@ -3758,6 +3758,7 @@ fn parse_drop_external_table(parser: &mut Parser) -> Result<Statement, ParserErr
         cascade,
         restrict,
         purge: false,
+        nopurge: false,
         temporary: false,
         table: None,
     })
