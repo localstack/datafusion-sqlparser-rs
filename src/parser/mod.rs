@@ -25293,6 +25293,7 @@ impl<'a> Parser<'a> {
             "READ UNREDACTED ERROR TABLE",
             "SELECT ERROR TABLE",
             "USE AI FUNCTIONS",
+            "USE CORTEX TRAINING",
             "APPLY MAINTENANCE POLICY",
             "APPLY MULTI PARTY APPROVAL POLICY",
             "APPLY FEATURE POLICY",
