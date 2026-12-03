@@ -830,6 +830,7 @@ define_keywords!(
     NOLOGIN,
     NONE,
     NOORDER,
+    NOPURGE,
     NORELY,
     NOREPLICATION,
     NORMALIZE,
