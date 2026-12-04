@@ -10427,7 +10427,13 @@ fn parse_create_catalog_integration(
         } else if parser.parse_keyword(Keyword::REST_AUTHENTICATION) {
             parser.expect_token(&Token::Eq)?;
             parser.expect_token(&Token::LParen)?;
-            rest_authentication = Some(parse_catalog_rest_authentication(parser)?);
+            let auth = parse_catalog_rest_authentication(parser)?;
+            if rest_authentication.as_ref().is_some_and(|previous| {
+                previous.bearer_token.is_some() || auth.bearer_token.is_some()
+            }) {
+                return Err(ParserError::ParserError("Duplicate REST_AUTHENTICATION".into()));
+            }
+            rest_authentication = Some(auth);
             parser.expect_token(&Token::RParen)?;
         } else if parser.parse_keyword(Keyword::ENABLED) {
             parser.expect_token(&Token::Eq)?;
@@ -10578,6 +10584,7 @@ fn parse_catalog_rest_authentication(
     parser: &mut Parser,
 ) -> Result<CatalogRestAuthentication, ParserError> {
     let mut auth_type: Option<String> = None;
+    let mut bearer_token = None;
     let mut oauth_client_id: Option<String> = None;
     let mut oauth_client_secret: Option<String> = None;
     let mut oauth_allowed_scopes: Vec<String> = vec![];
@@ -10591,6 +10598,15 @@ fn parse_catalog_rest_authentication(
         if parser.parse_keyword(Keyword::TYPE) {
             parser.expect_token(&Token::Eq)?;
             auth_type = Some(parser.parse_identifier()?.value);
+        } else if bearer_token.is_none() && parser.parse_keyword(Keyword::BEARER_TOKEN) {
+            parser.expect_token(&Token::Eq)?;
+            let token = parser.next_token();
+            match token.token {
+                Token::SingleQuotedString(value) => {
+                    bearer_token = Some(Value::SingleQuotedString(value).with_span(token.span));
+                }
+                _ => return parser.expected("single-quoted bearer token", token),
+            }
         } else if parser.parse_keyword(Keyword::OAUTH_CLIENT_ID) {
             parser.expect_token(&Token::Eq)?;
             oauth_client_id = Some(parser.parse_literal_string()?);
@@ -10630,6 +10646,7 @@ fn parse_catalog_rest_authentication(
 
     Ok(CatalogRestAuthentication {
         auth_type,
+        bearer_token,
         oauth_client_id,
         oauth_client_secret,
         oauth_allowed_scopes,
