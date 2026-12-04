@@ -7707,7 +7707,7 @@ fn test_create_catalog_integration_minimal_iceberg_rest_oauth() {
             assert_eq!(CatalogTableFormat::Iceberg, table_format);
             assert!(catalog_namespace.is_none());
             let cfg = rest_config.expect("rest_config");
-            assert_eq!("https://rest.example.com", cfg.catalog_uri);
+            assert_eq!(Some("https://rest.example.com"), cfg.catalog_uri.as_deref());
             assert!(cfg.catalog_name.is_none());
             let auth = rest_authentication.expect("rest_authentication");
             assert_eq!("OAUTH", auth.auth_type);
@@ -7785,7 +7785,7 @@ fn test_create_catalog_integration_full_rest_config() {
         } => {
             assert_eq!(Some("ns1".to_string()), catalog_namespace);
             let cfg = rest_config.expect("rest_config");
-            assert_eq!("https://rest.example.com", cfg.catalog_uri);
+            assert_eq!(Some("https://rest.example.com"), cfg.catalog_uri.as_deref());
             assert_eq!(Some("catname".to_string()), cfg.catalog_name);
             assert_eq!(Some("AWS_GLUE".to_string()), cfg.catalog_api_type);
             assert_eq!(Some("my_wh".to_string()), cfg.warehouse);
