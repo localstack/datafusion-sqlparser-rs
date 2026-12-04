@@ -4008,6 +4008,7 @@ pub fn parse_create_table_ctas_header(
     parser: &mut Parser,
     dynamic: bool,
     interactive: bool,
+    iceberg: bool,
 ) -> Option<CreateTableCtasHeader> {
     let _ = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
     let table_name = parser.parse_object_name(false).ok()?;
@@ -4017,7 +4018,8 @@ pub fn parse_create_table_ctas_header(
         parser,
         CreateTableBuilder::new(table_name)
             .dynamic(dynamic)
-            .interactive(interactive),
+            .interactive(interactive)
+            .iceberg(iceberg),
         Some(&mut refresh_clauses),
         &mut None,
         None,
@@ -4174,6 +4176,21 @@ fn parse_table_archive(parser: &mut Parser) -> Result<crate::ast::TableArchive, 
     })
 }
 
+fn skip_data_metric_bindings(parser: &mut Parser) -> Result<(), ParserError> {
+    parser.expect_token(&Token::LParen)?;
+    let mut depth = 1;
+    while depth > 0 {
+        let token = parser.next_token();
+        match token.token {
+            Token::LParen => depth += 1,
+            Token::RParen => depth -= 1,
+            Token::EOF | Token::SemiColon => return parser.expected(")", token),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn parse_create_table_clauses(
     parser: &mut Parser,
     mut builder: CreateTableBuilder,
@@ -4217,6 +4234,10 @@ fn parse_create_table_clauses(
         }
         match &next_token.token {
             Token::Word(word) => match word.keyword {
+                Keyword::COPY if header_only && parser.parse_keyword(Keyword::TAGS) => {}
+                Keyword::COPY if header_only && parser.consume_token(&Token::Eq) => {
+                    parse_table_copy_value(parser)?;
+                }
                 Keyword::COPY if parser.peek_token_ref().token == Token::Eq => {
                     if builder.dynamic
                         || builder.iceberg
@@ -4411,6 +4432,11 @@ fn parse_create_table_clauses(
                 // WITH is optional, we just verify that next token is one of the expected ones and
                 // fallback to the default match statement
                 Keyword::WITH if header_only && parser.peek_keyword(Keyword::JOIN) => {}
+                Keyword::WITH if header_only && parser.parse_keywords(&[
+                    Keyword::DATA, Keyword::METRIC, Keyword::FUNCTION,
+                ]) => {
+                    skip_data_metric_bindings(parser)?;
+                }
                 Keyword::WITH => {
                     parser.expect_one_of_keywords(&[
                         Keyword::AGGREGATION,
@@ -4685,6 +4711,35 @@ fn parse_create_table_clauses(
                 }
                 Keyword::REQUIRE if parser.parse_keyword(Keyword::USER) => {
                     builder = builder.require_user(true);
+                }
+                Keyword::EXECUTE if header_only && builder.dynamic => {
+                    parser.expect_keywords(&[Keyword::AS, Keyword::USER])?;
+                    parser.parse_object_name(false)?;
+                    if parser.parse_keywords(&[Keyword::USE, Keyword::SECONDARY, Keyword::ROLES])
+                        && !parser.parse_keyword(Keyword::ALL)
+                        && !parser.parse_keyword(Keyword::NONE)
+                    {
+                        parser.parse_comma_separated(|parser| parser.parse_identifier())?;
+                    }
+                }
+                Keyword::NoKeyword
+                    if header_only
+                        && builder.iceberg
+                        && word.quote_style.is_none()
+                        && [
+                            "TARGET_FILE_SIZE",
+                            "PATH_LAYOUT",
+                            "ICEBERG_VERSION",
+                            "ICEBERG_MERGE_ON_READ_BEHAVIOR",
+                            "ENABLE_ICEBERG_MERGE_ON_READ",
+                            "ALLOW_V3_EXPRESSION_DEFAULTS",
+                            "ENABLE_DATA_COMPACTION",
+                        ]
+                        .iter()
+                        .any(|option| word.value.eq_ignore_ascii_case(option)) =>
+                {
+                    parser.expect_token(&Token::Eq)?;
+                    parser.parse_expr()?;
                 }
                 _ => {
                     return parser.expected("end of statement", next_token);
