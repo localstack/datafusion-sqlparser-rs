@@ -19219,6 +19219,8 @@ pub enum CatalogSource {
     /// `OBJECT_STORE` — catalog-less Iceberg/Delta files read straight from an
     /// external volume's object storage.
     ObjectStore,
+    /// `SNOWFLAKE_POSTGRES`
+    SnowflakePostgres,
     /// Forward-compatible: any other identifier.
     Other(String),
 }
@@ -19231,6 +19233,7 @@ impl fmt::Display for CatalogSource {
             CatalogSource::Glue => f.write_str("GLUE"),
             CatalogSource::Polaris => f.write_str("POLARIS"),
             CatalogSource::ObjectStore => f.write_str("OBJECT_STORE"),
+            CatalogSource::SnowflakePostgres => f.write_str("SNOWFLAKE_POSTGRES"),
             CatalogSource::Other(s) => f.write_str(s),
         }
     }
@@ -19270,8 +19273,10 @@ impl fmt::Display for CatalogTableFormat {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 pub struct CatalogRestConfig {
-    /// `CATALOG_URI = '…'` (required).
-    pub catalog_uri: String,
+    /// `CATALOG_URI = '…'`.
+    pub catalog_uri: Option<String>,
+    /// `POSTGRES_INSTANCE = '…'` for `SNOWFLAKE_POSTGRES`.
+    pub postgres_instance: Option<String>,
     /// Optional `CATALOG_NAME = '…'`.
     pub catalog_name: Option<String>,
     /// Optional `CATALOG_API_TYPE = { AWS_GLUE | … }` — raw identifier.
@@ -19284,26 +19289,24 @@ pub struct CatalogRestConfig {
 
 impl fmt::Display for CatalogRestConfig {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(
-            f,
-            "CATALOG_URI = '{}'",
-            value::escape_single_quote_string(&self.catalog_uri)
-        )?;
-        if let Some(ref n) = self.catalog_name {
-            write!(
-                f,
-                " CATALOG_NAME = '{}'",
-                value::escape_single_quote_string(n)
-            )?;
-        }
-        if let Some(ref t) = self.catalog_api_type {
-            write!(f, " CATALOG_API_TYPE = {t}")?;
-        }
-        if let Some(ref w) = self.warehouse {
-            write!(f, " WAREHOUSE = '{}'", value::escape_single_quote_string(w))?;
-        }
-        if let Some(ref m) = self.access_delegation_mode {
-            write!(f, " ACCESS_DELEGATION_MODE = {m}")?;
+        let options = [
+            ("CATALOG_URI", &self.catalog_uri, true),
+            ("POSTGRES_INSTANCE", &self.postgres_instance, true),
+            ("CATALOG_NAME", &self.catalog_name, true),
+            ("CATALOG_API_TYPE", &self.catalog_api_type, false),
+            ("WAREHOUSE", &self.warehouse, true),
+            ("ACCESS_DELEGATION_MODE", &self.access_delegation_mode, false),
+        ];
+        let mut separator = "";
+        for (name, value, quoted) in options {
+            if let Some(value) = value {
+                if quoted {
+                    write!(f, "{separator}{name} = '{}'", value::escape_single_quote_string(value))?;
+                } else {
+                    write!(f, "{separator}{name} = {value}")?;
+                }
+                separator = " ";
+            }
         }
         Ok(())
     }
