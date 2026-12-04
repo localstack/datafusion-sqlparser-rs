@@ -8585,8 +8585,7 @@ fn parse_model_registry(parser: &mut Parser) -> Option<Result<Statement, ParserE
     let ddl = ["CREATE", "ALTER", "DROP"]
         .iter()
         .any(|action| word_at(0, action))
-        && word_at(object, "MODEL")
-        && !word_at(object + 1, "MONITOR");
+        && word_at(object, "MODEL");
     let grant = if word_at(0, "GRANT") || word_at(0, "REVOKE") {
         let end = (1..).find(|&offset| {
             matches!(
@@ -8596,7 +8595,7 @@ fn parse_model_registry(parser: &mut Parser) -> Option<Result<Statement, ParserE
         })?;
         (1..end)
             .find(|&offset| word_at(offset, "ON"))
-            .is_some_and(|on| word_at(on + 1, "MODEL") && !word_at(on + 2, "MONITOR"))
+            .is_some_and(|on| word_at(on + 1, "MODEL"))
     } else {
         false
     };
