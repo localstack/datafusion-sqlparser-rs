@@ -958,6 +958,11 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Does the dialect support named Openflow grant targets?
+    fn supports_named_openflow_grants(&self) -> bool {
+        false
+    }
+
     /// Does the dialect support the `MATCH() AGAINST()` syntax?
     fn supports_match_against(&self) -> bool {
         false
