@@ -24115,12 +24115,13 @@ impl<'a> Parser<'a> {
                 let (privileges, caller) = self.parse_grant_privileges()?;
                 let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::TO]);
                 let objects = if !caller && self.dialect.supports_named_openflow_grants() {
-                    match self.parse_named_openflow_grant_target()? {
-                        Some(target) => Some(target),
-                        None => self.parse_grant_target_objects()?,
-                    }
+                    self.parse_named_openflow_grant_target()?
                 } else {
-                    self.parse_grant_target_objects()?
+                    None
+                };
+                let objects = match objects {
+                    Some(target) => Some(target),
+                    None => self.parse_grant_target_objects(!caller)?,
                 };
                 (privileges, caller, on_account, objects)
             };
@@ -24350,7 +24351,7 @@ impl<'a> Parser<'a> {
         &mut self,
     ) -> Result<(Privileges, Option<GrantObjects>, bool), ParserError> {
         let (privileges, caller) = self.parse_grant_privileges()?;
-        Ok((privileges, self.parse_grant_target_objects()?, caller))
+        Ok((privileges, self.parse_grant_target_objects(false)?, caller))
     }
 
     fn parse_plan_on_dcm_project_prefix(&mut self) -> bool {
@@ -24423,7 +24424,10 @@ impl<'a> Parser<'a> {
         Ok(Some(target(self.parse_object_name(false)?)))
     }
 
-    fn parse_grant_target_objects(&mut self) -> Result<Option<GrantObjects>, ParserError> {
+    fn parse_grant_target_objects(
+        &mut self,
+        allow_openflow_runtimes: bool,
+    ) -> Result<Option<GrantObjects>, ParserError> {
         let objects = if self.parse_keyword(Keyword::ON) {
             if self.parse_keywords(&[Keyword::ALL, Keyword::TABLES, Keyword::IN, Keyword::SCHEMA]) {
                 Some(GrantObjects::AllTablesInSchema {
@@ -24651,7 +24655,7 @@ impl<'a> Parser<'a> {
                 Some(GrantObjects::FutureProceduresInSchema {
                     schemas: self.parse_comma_separated(|p| p.parse_object_name(false))?,
                 })
-            } else if let Some(objs) = self.parse_grant_extensible_objects()? {
+            } else if let Some(objs) = self.parse_grant_extensible_objects(allow_openflow_runtimes)? {
                 Some(objs)
             } else if self.parse_two_word_object("SNOWFLAKE", "INTELLIGENCE") {
                 self.advance_token();
@@ -24872,6 +24876,11 @@ impl<'a> Parser<'a> {
         ),
         ("WORKSPACES", &["WORKSPACES"], "WORKSPACE"),
         (
+            "OPENFLOW RUNTIMES",
+            &["OPENFLOW", "RUNTIMES"],
+            "OPENFLOW RUNTIME",
+        ),
+        (
             "RESTRICTED SESSION SCOPES",
             &["RESTRICTED", "SESSION", "SCOPES"],
             "RESTRICTED_SESSION_SCOPE",
@@ -24882,7 +24891,10 @@ impl<'a> Parser<'a> {
     /// schema-extensible object kinds. Peeks the full pattern and consumes only
     /// on a complete match, so unknown `ALL <foo>` shapes fall through to the
     /// generic object-name parse.
-    fn parse_grant_extensible_objects(&mut self) -> Result<Option<GrantObjects>, ParserError> {
+    fn parse_grant_extensible_objects(
+        &mut self,
+        allow_openflow_runtimes: bool,
+    ) -> Result<Option<GrantObjects>, ParserError> {
         let is_future = if self.peek_keyword(Keyword::ALL) {
             false
         } else if self.peek_keyword(Keyword::FUTURE) {
@@ -24891,11 +24903,12 @@ impl<'a> Parser<'a> {
             return Ok(None);
         };
         // Kind words start at offset 1 (after ALL/FUTURE).
-        let kind = match Self::BULK_GRANT_KINDS.iter().find(|(_, words, _)| {
-            words.iter().enumerate().all(|(i, w)| {
-                self.peek_nth_word(i + 1)
-                    .is_some_and(|t| t.eq_ignore_ascii_case(w))
-            })
+        let kind = match Self::BULK_GRANT_KINDS.iter().find(|(_, words, kind)| {
+            (allow_openflow_runtimes || *kind != "OPENFLOW RUNTIME")
+                && words.iter().enumerate().all(|(i, w)| {
+                    self.peek_nth_word(i + 1)
+                        .is_some_and(|t| t.eq_ignore_ascii_case(w))
+                })
         }) {
             Some(k) => *k,
             None => return Ok(None),
@@ -25497,7 +25510,7 @@ impl<'a> Parser<'a> {
             } else {
                 let (privileges, caller) = self.parse_grant_privileges()?;
                 let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::FROM]);
-                let objects = self.parse_grant_target_objects()?;
+                let objects = self.parse_grant_target_objects(false)?;
                 (privileges, caller, on_account, objects)
             };
 
