@@ -19314,8 +19314,10 @@ impl fmt::Display for CatalogRestConfig {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 pub struct CatalogRestAuthentication {
-    /// `TYPE = { OAUTH | AWS_SIGV4 | … }` — raw identifier.
+    /// `TYPE = { OAUTH | AWS_SIGV4 | BEARER | … }` — raw identifier.
     pub auth_type: String,
+    /// Optional `BEARER_TOKEN = '…'`.
+    pub bearer_token: Option<ValueWithSpan>,
     /// Optional `OAUTH_CLIENT_ID = '…'`.
     pub oauth_client_id: Option<String>,
     /// Optional `OAUTH_CLIENT_SECRET = '…'`.
@@ -19335,6 +19337,9 @@ pub struct CatalogRestAuthentication {
 impl fmt::Display for CatalogRestAuthentication {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "TYPE = {}", self.auth_type)?;
+        if let Some(ref token) = self.bearer_token {
+            write!(f, " BEARER_TOKEN = {token}")?;
+        }
         if let Some(ref v) = self.oauth_client_id {
             write!(
                 f,

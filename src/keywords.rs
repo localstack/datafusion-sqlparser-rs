@@ -187,6 +187,7 @@ define_keywords!(
     BASE64,
     BASETYPE,
     BASE_LOCATION,
+    BEARER_TOKEN,
     BEFORE,
     BEGIN,
     BEGIN_FRAME,
