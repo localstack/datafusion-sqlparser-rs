@@ -24114,7 +24114,14 @@ impl<'a> Parser<'a> {
             } else {
                 let (privileges, caller) = self.parse_grant_privileges()?;
                 let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::TO]);
-                let objects = self.parse_grant_target_objects()?;
+                let objects = if !caller && self.dialect.supports_named_openflow_grants() {
+                    match self.parse_named_openflow_grant_target()? {
+                        Some(target) => Some(target),
+                        None => self.parse_grant_target_objects()?,
+                    }
+                } else {
+                    self.parse_grant_target_objects()?
+                };
                 (privileges, caller, on_account, objects)
             };
 
@@ -24393,6 +24400,27 @@ impl<'a> Parser<'a> {
             Privileges::Actions(actions)
         };
         Ok((privileges, caller))
+    }
+
+    fn parse_named_openflow_grant_target(&mut self) -> Result<Option<GrantObjects>, ParserError> {
+        if !self.peek_keyword(Keyword::ON)
+            || !self
+                .peek_nth_word(1)
+                .is_some_and(|word| word.eq_ignore_ascii_case("OPENFLOW"))
+        {
+            return Ok(None);
+        }
+        let target: fn(ObjectName) -> GrantObjects = match self.peek_nth_word(2) {
+            Some(word) if word.eq_ignore_ascii_case("DEPLOYMENT") => {
+                GrantObjects::OpenflowDeployment
+            }
+            Some(word) if word.eq_ignore_ascii_case("RUNTIME") => GrantObjects::OpenflowRuntime,
+            _ => return Ok(None),
+        };
+        for _ in 0..3 {
+            self.advance_token();
+        }
+        Ok(Some(target(self.parse_object_name(false)?)))
     }
 
     fn parse_grant_target_objects(&mut self) -> Result<Option<GrantObjects>, ParserError> {
