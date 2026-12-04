@@ -680,8 +680,17 @@ impl<'a> Parser<'a> {
     /// # }
     /// ```
     pub fn parse_statements(&mut self) -> Result<Vec<Statement>, ParserError> {
+        self.parse_statements_with_error_location()
+            .map_err(|(_, error)| error)
+    }
+
+    /// On failure, return the start of the statement being parsed with the error.
+    pub fn parse_statements_with_error_location(
+        &mut self,
+    ) -> Result<Vec<Statement>, (Location, ParserError)> {
         let mut stmts = Vec::new();
         let mut expecting_statement_delimiter = false;
+        let mut start = Location::new(1, 1);
         loop {
             // ignore empty statements (between successive statement delimiters)
             while self.consume_token(&Token::SemiColon) {
@@ -697,10 +706,13 @@ impl<'a> Parser<'a> {
             }
 
             if expecting_statement_delimiter {
-                return self.expected_ref("end of statement", self.peek_token_ref());
+                return self
+                    .expected_ref("end of statement", self.peek_token_ref())
+                    .map_err(|error| (start, error));
             }
 
-            let statement = self.parse_statement()?;
+            start = self.peek_token_ref().span.start;
+            let statement = self.parse_statement().map_err(|error| (start, error))?;
             stmts.push(statement);
             expecting_statement_delimiter = true;
         }
