@@ -1924,6 +1924,10 @@ impl Dialect for SnowflakeDialect {
         true
     }
 
+    fn supports_named_openflow_grants(&self) -> bool {
+        true
+    }
+
     fn supports_qualified_dollar_variables(&self) -> bool {
         true
     }
