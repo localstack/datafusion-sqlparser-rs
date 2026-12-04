@@ -5845,6 +5845,7 @@ fn test_grant_create_multi_word_schema_privilege() {
         for privs in [
             "CREATE FILE FORMAT",
             "CREATE INTERACTIVE TABLE",
+            "CREATE MODEL MONITOR",
             "CREATE ROW ACCESS POLICY",
             "CREATE FILE FORMAT, CREATE TABLE",
         ] {
