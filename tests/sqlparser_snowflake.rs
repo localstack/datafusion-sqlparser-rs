@@ -11976,3 +11976,47 @@ fn postfix_try_cast_keeps_operator_span() {
         ),
     );
 }
+
+#[test]
+fn revoke_named_openflow_deployment() {
+    let statement = snowflake()
+        .verified_stmt(r#"REVOKE MONITOR ON OPENFLOW DEPLOYMENT "Deployment.Name" FROM ROLE role1"#);
+    let Statement::Revoke(revoke) = statement else {
+        panic!("expected REVOKE, got {statement:?}");
+    };
+    assert_eq!(
+        revoke.objects,
+        Some(GrantObjects::OpenflowDeployment(ObjectName::from(vec![
+            Ident::with_quote('"', "Deployment.Name"),
+        ])))
+    );
+}
+
+#[test]
+fn revoke_named_openflow_runtime() {
+    let statement = snowflake()
+        .verified_stmt("REVOKE USAGE ON OPENFLOW RUNTIME db.sch.runtime FROM ROLE role1");
+    let Statement::Revoke(revoke) = statement else {
+        panic!("expected REVOKE, got {statement:?}");
+    };
+    assert_eq!(
+        revoke.objects,
+        Some(GrantObjects::OpenflowRuntime(ObjectName::from(vec![
+            Ident::new("db"),
+            Ident::new("sch"),
+            Ident::new("runtime"),
+        ])))
+    );
+}
+
+#[test]
+fn revoke_openflow_requires_target_name() {
+    for kind in ["DEPLOYMENT", "RUNTIME"] {
+        assert_eq!(
+            snowflake().parse_sql_statements(&format!("REVOKE USAGE ON OPENFLOW {kind}")),
+            Err(ParserError::ParserError(
+                "Expected: identifier, found: EOF".to_string()
+            ))
+        );
+    }
+}
