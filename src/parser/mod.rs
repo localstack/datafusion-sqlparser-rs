@@ -25514,6 +25514,8 @@ impl<'a> Parser<'a> {
             "MODEL MONITOR",
             "NETWORK RULE",
             "NOTEBOOK",
+            "OPENFLOW CONNECTOR",
+            "OPENFLOW RUNTIME",
             "PIPE",
             "PROCEDURE",
             "AGGREGATION POLICY",
