@@ -25259,6 +25259,7 @@ impl<'a> Parser<'a> {
             "IMAGE REPOSITORY",
             "MCP SERVER",
             "MODEL",
+            "MODEL MONITOR",
             "NETWORK RULE",
             "NOTEBOOK",
             "PIPE",
