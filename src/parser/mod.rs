@@ -24240,7 +24240,7 @@ impl<'a> Parser<'a> {
             } else {
                 let (privileges, caller) = self.parse_grant_privileges()?;
                 let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::TO]);
-                let objects = self.parse_grant_or_revoke_target(caller, !caller)?;
+                let objects = self.parse_grant_or_revoke_target(caller)?;
                 (privileges, caller, on_account, objects)
             };
 
@@ -24524,14 +24524,13 @@ impl<'a> Parser<'a> {
     fn parse_grant_or_revoke_target(
         &mut self,
         caller: bool,
-        allow_openflow_runtimes: bool,
     ) -> Result<Option<GrantObjects>, ParserError> {
         if !caller && self.dialect.supports_named_openflow_grants() {
             if let Some(target) = self.parse_named_openflow_grant_target()? {
                 return Ok(Some(target));
             }
         }
-        self.parse_grant_target_objects(allow_openflow_runtimes)
+        self.parse_grant_target_objects(!caller)
     }
 
     fn parse_named_openflow_grant_target(&mut self) -> Result<Option<GrantObjects>, ParserError> {
@@ -25641,7 +25640,7 @@ impl<'a> Parser<'a> {
             } else {
                 let (privileges, caller) = self.parse_grant_privileges()?;
                 let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::FROM]);
-                let objects = self.parse_grant_or_revoke_target(caller, false)?;
+                let objects = self.parse_grant_or_revoke_target(caller)?;
                 (privileges, caller, on_account, objects)
             };
 
