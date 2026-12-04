@@ -10450,6 +10450,7 @@ fn parse_create_catalog_integration(
     let mut glue_catalog_id = None;
     let mut glue_region = None;
     let mut rest_config: Option<CatalogRestConfig> = None;
+    let mut invalid_earlier_rest_config = false;
     let mut rest_authentication: Option<CatalogRestAuthentication> = None;
     let mut enabled: Option<bool> = None;
     let mut refresh_interval_seconds: Option<u64> = None;
@@ -10477,7 +10478,12 @@ fn parse_create_catalog_integration(
         } else if parser.parse_keyword(Keyword::REST_CONFIG) {
             parser.expect_token(&Token::Eq)?;
             parser.expect_token(&Token::LParen)?;
-            rest_config = Some(parse_catalog_rest_config(parser)?);
+            let config = parse_catalog_rest_config(parser)?;
+            invalid_earlier_rest_config |= rest_config
+                .replace(config)
+                .as_ref()
+                .and_then(catalog_rest_config_error)
+                .is_some();
             parser.expect_token(&Token::RParen)?;
         } else if parser.parse_keyword(Keyword::REST_AUTHENTICATION) {
             parser.expect_token(&Token::Eq)?;
@@ -10507,6 +10513,16 @@ fn parse_create_catalog_integration(
     let catalog_source = catalog_source.ok_or_else(|| {
         ParserError::ParserError("CATALOG_SOURCE is required in CREATE CATALOG INTEGRATION".into())
     })?;
+    if catalog_source != CatalogSource::SnowflakePostgres {
+        if let Some(error) = rest_config.as_ref().and_then(catalog_rest_config_error) {
+            return Err(ParserError::ParserError(error.into()));
+        }
+        if invalid_earlier_rest_config {
+            return Err(ParserError::ParserError(
+                "Invalid earlier REST_CONFIG in CREATE CATALOG INTEGRATION".into(),
+            ));
+        }
+    }
     let table_format = table_format.ok_or_else(|| {
         ParserError::ParserError("TABLE_FORMAT is required in CREATE CATALOG INTEGRATION".into())
     })?;
@@ -10543,6 +10559,7 @@ fn parse_catalog_source(parser: &mut Parser) -> Result<CatalogSource, ParserErro
         "GLUE" => CatalogSource::Glue,
         "POLARIS" => CatalogSource::Polaris,
         "OBJECT_STORE" => CatalogSource::ObjectStore,
+        "SNOWFLAKE_POSTGRES" => CatalogSource::SnowflakePostgres,
         _ => CatalogSource::Other(ident.value),
     })
 }
@@ -10570,8 +10587,19 @@ fn parse_catalog_table_format(parser: &mut Parser) -> Result<CatalogTableFormat,
 }
 
 /// Parse the body of `REST_CONFIG = ( … )`.
+fn catalog_rest_config_error(config: &CatalogRestConfig) -> Option<&'static str> {
+    if config.catalog_uri.is_none() {
+        Some("CATALOG_URI is required in REST_CONFIG")
+    } else if config.postgres_instance.is_some() {
+        Some("Unexpected POSTGRES_INSTANCE in REST_CONFIG")
+    } else {
+        None
+    }
+}
+
 fn parse_catalog_rest_config(parser: &mut Parser) -> Result<CatalogRestConfig, ParserError> {
     let mut catalog_uri: Option<String> = None;
+    let mut postgres_instance = None;
     let mut catalog_name: Option<String> = None;
     let mut catalog_api_type: Option<String> = None;
     let mut warehouse: Option<String> = None;
@@ -10582,6 +10610,9 @@ fn parse_catalog_rest_config(parser: &mut Parser) -> Result<CatalogRestConfig, P
         if parser.parse_keyword(Keyword::CATALOG_URI) {
             parser.expect_token(&Token::Eq)?;
             catalog_uri = Some(parser.parse_literal_string()?);
+        } else if parse_bare_word(parser, "POSTGRES_INSTANCE") {
+            parser.expect_token(&Token::Eq)?;
+            postgres_instance = Some(parser.parse_literal_string()?);
         } else if parser.parse_keyword(Keyword::CATALOG_NAME) {
             parser.expect_token(&Token::Eq)?;
             catalog_name = Some(parser.parse_literal_string()?);
@@ -10599,11 +10630,9 @@ fn parse_catalog_rest_config(parser: &mut Parser) -> Result<CatalogRestConfig, P
         }
     }
 
-    let catalog_uri = catalog_uri
-        .ok_or_else(|| ParserError::ParserError("CATALOG_URI is required in REST_CONFIG".into()))?;
-
     Ok(CatalogRestConfig {
         catalog_uri,
+        postgres_instance,
         catalog_name,
         catalog_api_type,
         warehouse,
