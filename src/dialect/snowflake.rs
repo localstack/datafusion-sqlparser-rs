@@ -9350,7 +9350,6 @@ fn parse_show_semantic_elements(
     };
     let starts_with = parser.maybe_parse_show_stmt_starts_with()?;
     let (limit, limit_syntax) = if kind == ShowSemanticElementKind::Dimensions
-        && for_metric.is_none()
         && parser.parse_keyword(Keyword::LIMIT)
     {
         if parser.parse_keyword(Keyword::ALL) {
