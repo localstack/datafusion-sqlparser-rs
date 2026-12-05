@@ -1364,7 +1364,7 @@ impl Spanned for AlterColumnOperation {
                 data_type: _,
                 collation,
                 using,
-                had_set: _,
+                ..
             } => union_spans(
                 collation
                     .iter()
