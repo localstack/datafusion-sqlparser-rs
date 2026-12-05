@@ -1738,6 +1738,8 @@ pub enum AlterColumnOperation {
         using: Option<Expr>,
         /// Set to true if the statement includes the `SET DATA TYPE` keywords.
         had_set: bool,
+        /// Snowflake Iceberg `RENAME FIELDS` clause.
+        rename_fields: bool,
     },
 
     /// `COMMENT '<comment>'`
@@ -3208,6 +3210,7 @@ impl fmt::Display for AlterColumnOperation {
                 collation,
                 using,
                 had_set,
+                rename_fields,
             } => {
                 if *had_set {
                     write!(f, "SET DATA ")?;
@@ -3218,6 +3221,9 @@ impl fmt::Display for AlterColumnOperation {
                 }
                 if let Some(expr) = using {
                     write!(f, " USING {expr}")?;
+                }
+                if *rename_fields {
+                    write!(f, " RENAME FIELDS")?;
                 }
                 Ok(())
             }

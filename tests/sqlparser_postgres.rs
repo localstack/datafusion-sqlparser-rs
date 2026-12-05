@@ -1264,6 +1264,7 @@ fn parse_alter_table_alter_column() {
                     collation: None,
                     using: Some(using_expr),
                     had_set: true,
+                    rename_fields: false,
                 }
             );
         }
