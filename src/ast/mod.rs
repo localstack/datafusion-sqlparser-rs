@@ -18164,6 +18164,17 @@ pub enum AlterStreamlitOperation {
     RenameTo(ObjectName),
     /// `ADD LIVE VERSION FROM LAST`
     AddLiveVersionFromLast,
+    /// `ADD VERSION [IF NOT EXISTS] [<alias>] FROM '<source>' [COMMENT = '<comment>']`
+    AddVersion {
+        /// Optional version alias.
+        alias: Option<Ident>,
+        /// Whether an existing alias should be preserved.
+        if_not_exists: bool,
+        /// Source location.
+        source: String,
+        /// Optional version comment.
+        comment: Option<String>,
+    },
     /// `COMMIT`
     Commit,
     /// `ABORT`
@@ -18189,6 +18200,20 @@ impl fmt::Display for AlterStreamlitOperation {
             AlterStreamlitOperation::RenameTo(name) => write!(f, "RENAME TO {name}"),
             AlterStreamlitOperation::AddLiveVersionFromLast => {
                 write!(f, "ADD LIVE VERSION FROM LAST")
+            }
+            AlterStreamlitOperation::AddVersion { alias, if_not_exists, source, comment } => {
+                write!(f, "ADD VERSION")?;
+                if *if_not_exists {
+                    write!(f, " IF NOT EXISTS")?;
+                }
+                if let Some(alias) = alias {
+                    write!(f, " {alias}")?;
+                }
+                write!(f, " FROM '{}'", value::escape_single_quote_string(source))?;
+                if let Some(comment) = comment {
+                    write!(f, " COMMENT = '{}'", value::escape_single_quote_string(comment))?;
+                }
+                Ok(())
             }
             AlterStreamlitOperation::Commit => write!(f, "COMMIT"),
             AlterStreamlitOperation::Abort => write!(f, "ABORT"),
