@@ -8070,6 +8070,7 @@ fn parse_create_semantic_view(
 
     Ok(Statement::CreateSemanticView(Box::new(
         CreateSemanticView {
+            quoted_body_source: parser.quoted_body_source.clone(),
             or_replace,
             or_alter,
             if_not_exists,

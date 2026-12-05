@@ -18,6 +18,7 @@ use alloc::{
     collections::{BTreeMap, BTreeSet},
     format,
     string::{String, ToString},
+    sync::Arc,
     vec,
     vec::Vec,
 };
@@ -27,7 +28,7 @@ use core::{
     str::FromStr,
 };
 #[cfg(feature = "std")]
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use helpers::attached_token::AttachedToken;
 
@@ -455,6 +456,7 @@ pub struct Parser<'a> {
     options: ParserOptions,
     pub(crate) preserve_copy_load_option_groups: bool,
     pub(crate) table_copy_list_grammar: TableCopyListGrammar,
+    pub(crate) quoted_body_source: Option<Arc<str>>,
     /// Ensures the stack does not overflow by limiting recursion depth.
     recursion_counter: RecursionCounter,
     /// Cached failures from `parse_prefix` calls that returned `Err`. See
@@ -546,6 +548,7 @@ impl<'a> Parser<'a> {
             options: ParserOptions::new().with_trailing_commas(dialect.supports_trailing_commas()),
             preserve_copy_load_option_groups: false,
             table_copy_list_grammar: TableCopyListGrammar::Ordinary,
+            quoted_body_source: None,
             failed_prefix_positions: BTreeMap::new(),
             failed_reserved_word_prefix_positions: BTreeMap::new(),
             failed_derived_table_factor_positions: BTreeSet::new(),
@@ -28560,21 +28563,15 @@ impl<'a> Parser<'a> {
     /// `ConditionalStatements`. The tokenizer already unescapes doubled `''`
     /// quotes, so the string value is the plain scripting text.
     pub(crate) fn parse_procedure_body(&mut self) -> Result<ConditionalStatements, ParserError> {
-        match self.peek_token().token.clone() {
-            Token::DollarQuotedString(dqs) => {
-                self.next_token(); // consume the dollar-quoted string token
-                Parser::new(self.dialect)
-                    .try_with_sql(&dqs.value)?
-                    .parse_conditional_statements(&[Keyword::END])
-            }
-            Token::SingleQuotedString(body) => {
-                self.next_token(); // consume the single-quoted string token
-                Parser::new(self.dialect)
-                    .try_with_sql(&body)?
-                    .parse_conditional_statements(&[Keyword::END])
-            }
-            _ => self.parse_conditional_statements(&[Keyword::END]),
-        }
+        let body = match self.peek_token().token {
+            Token::DollarQuotedString(dqs) => dqs.value,
+            Token::SingleQuotedString(body) => body,
+            _ => return self.parse_conditional_statements(&[Keyword::END]),
+        };
+        self.next_token();
+        let mut parser = Parser::new(self.dialect).try_with_sql(&body)?;
+        parser.quoted_body_source = Some(Arc::from(body));
+        parser.parse_conditional_statements(&[Keyword::END])
     }
 
     /// Parse a window specification.
