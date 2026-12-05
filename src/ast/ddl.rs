@@ -1988,8 +1988,8 @@ fn fmt_semantic_view_synonyms(f: &mut fmt::Formatter, synonyms: &[String]) -> fm
 pub struct SemanticViewTable {
     /// Optional `<alias> AS` used to refer to the table elsewhere.
     pub alias: Option<Ident>,
-    /// The physical table name.
-    pub name: ObjectName,
+    /// The relation or query that supplies the logical table.
+    pub source: SemanticViewTableSource,
     /// `PRIMARY KEY ( ... )` columns (empty if absent).
     pub primary_key: Vec<Ident>,
     /// Zero or more `UNIQUE ( ... )` column groups.
@@ -2004,12 +2004,33 @@ pub struct SemanticViewTable {
     pub comment: Option<String>,
 }
 
+/// The source of a semantic view logical table.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum SemanticViewTableSource {
+    /// A named physical relation.
+    Physical(ObjectName),
+    /// A parenthesized SQL query with its source delimiters.
+    Inline {
+        /// The parsed query.
+        query: Box<Query>,
+        /// Opening parenthesis.
+        open: AttachedToken,
+        /// Closing parenthesis.
+        close: AttachedToken,
+    },
+}
+
 impl fmt::Display for SemanticViewTable {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         if let Some(alias) = &self.alias {
             write!(f, "{alias} AS ")?;
         }
-        write!(f, "{}", self.name)?;
+        match &self.source {
+            SemanticViewTableSource::Physical(name) => write!(f, "{name}")?,
+            SemanticViewTableSource::Inline { query, .. } => write!(f, "({query})")?,
+        }
         if !self.primary_key.is_empty() {
             write!(
                 f,
