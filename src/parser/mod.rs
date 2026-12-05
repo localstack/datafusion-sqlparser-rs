@@ -7102,15 +7102,20 @@ impl<'a> Parser<'a> {
             self.next_token();
             if word.value.eq_ignore_ascii_case("QUERY_WAREHOUSE") {
                 self.expect_token(&Token::Eq)?;
-                let identifier = self.parse_identifier()?;
-                let value = if identifier.quote_style.is_some() {
-                    Value::DoubleQuotedString(identifier.value)
+                let value = if matches!(self.peek_token_ref().token, Token::Number(..)) {
+                    self.parse_value()?
                 } else {
-                    Value::Placeholder(identifier.value)
+                    let identifier = self.parse_identifier()?;
+                    let value = if identifier.quote_style.is_some() {
+                        Value::DoubleQuotedString(identifier.value)
+                    } else {
+                        Value::Placeholder(identifier.value)
+                    };
+                    value.with_span(identifier.span)
                 };
                 options.push(KeyValueOption {
                     option_name: word.value,
-                    option_value: KeyValueOptionKind::Single(value.into()),
+                    option_value: KeyValueOptionKind::Single(value),
                 });
             } else {
                 options.push(self.parse_key_value_option(&word, false)?);
