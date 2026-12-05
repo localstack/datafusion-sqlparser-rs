@@ -49,7 +49,7 @@ use crate::ast::{
     RowAccessPolicy, SemanticViewClause, SemanticViewColumnAccess, SemanticViewCortexSearch,
     SemanticViewDistinctRange, SemanticViewExpr, SemanticViewImmutableWhere,
     SemanticViewNonAdditiveDimension,
-    SemanticViewRelationship, SemanticViewTable, SetExpr, ShowKeysKind, ShowObjects,
+    SemanticViewRelationship, SemanticViewTable, SemanticViewTableSource, SetExpr, ShowKeysKind, ShowObjects,
     ShowPolicyEntity, ShowSemanticElementKind, ShowSemanticLimitSyntax,
     ShowStatementFilterPosition, ShowStatementOptions,
     SqlOption, Statement, StorageLifecyclePolicy, StorageSerializationPolicy, TableObject, Tag,
@@ -7767,13 +7767,19 @@ fn parse_semantic_view_tag_list(parser: &mut Parser) -> Result<Vec<Tag>, ParserE
 /// Parse a logical table element in the `TABLES ( ... )` clause.
 fn parse_semantic_view_table(parser: &mut Parser) -> Result<SemanticViewTable, ParserError> {
     let first = parser.parse_object_name(false)?;
-    let (alias, name) = if parser.parse_keyword(Keyword::AS) {
-        (
-            Some(semantic_view_ident(first)?),
-            parser.parse_object_name(false)?,
-        )
+    let (alias, source) = if parser.parse_keyword(Keyword::AS) {
+        let alias = Some(semantic_view_ident(first)?);
+        let source = if parser.peek_token().token == Token::LParen {
+            let open = AttachedToken(parser.next_token());
+            let query = parser.parse_query()?;
+            let close = AttachedToken(parser.expect_token(&Token::RParen)?);
+            SemanticViewTableSource::Inline { query, open, close }
+        } else {
+            SemanticViewTableSource::Physical(parser.parse_object_name(false)?)
+        };
+        (alias, source)
     } else {
-        (None, first)
+        (None, SemanticViewTableSource::Physical(first))
     };
 
     let mut primary_key = Vec::new();
@@ -7823,7 +7829,7 @@ fn parse_semantic_view_table(parser: &mut Parser) -> Result<SemanticViewTable, P
 
     Ok(SemanticViewTable {
         alias,
-        name,
+        source,
         primary_key,
         unique,
         distinct_ranges,
