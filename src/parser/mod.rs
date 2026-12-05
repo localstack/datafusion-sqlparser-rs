@@ -15093,6 +15093,7 @@ impl<'a> Parser<'a> {
             collation,
             using,
             had_set,
+            rename_fields: false,
         })
     }
 
@@ -16425,7 +16426,18 @@ impl<'a> Parser<'a> {
                         && parser.peek_nth_token(index + 1).token == Token::make_keyword("VALUE"))
                     .then_some(token)
                 });
-                let operation = parser.parse_alter_table_operation()?;
+                let mut operation = parser.parse_alter_table_operation()?;
+                if table_type == Some(AlterTableType::Iceberg)
+                    && dialect_of!(parser is SnowflakeDialect)
+                {
+                    if let AlterTableOperation::AlterColumn {
+                        op: AlterColumnOperation::SetDataType { rename_fields, .. },
+                        ..
+                    } = &mut operation
+                    {
+                        *rename_fields = parser.parse_keywords(&[Keyword::RENAME, Keyword::FIELDS]);
+                    }
+                }
                 if let AlterTableOperation::TagValue { add, .. } = &operation {
                     if tag_operation.is_some_and(|previous| previous != *add) {
                         if let Some(token) = action_token {
