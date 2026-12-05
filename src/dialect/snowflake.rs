@@ -10227,11 +10227,30 @@ fn parse_alter_streamlit(parser: &mut Parser) -> Result<Statement, ParserError> 
         parser.expect_keyword_is(Keyword::TO)?;
         AlterStreamlitOperation::RenameTo(parser.parse_object_name(false)?)
     } else if parser.parse_keyword(Keyword::ADD) {
-        if !parse_bare_word(parser, "LIVE") {
-            return parser.expected("LIVE", parser.peek_token());
+        if parse_bare_word(parser, "LIVE") {
+            parser.expect_keywords(&[Keyword::VERSION, Keyword::FROM, Keyword::LAST])?;
+            AlterStreamlitOperation::AddLiveVersionFromLast
+        } else {
+            parser.expect_keyword_is(Keyword::VERSION)?;
+            let if_not_exists = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
+            let alias = if !if_not_exists && parser.peek_keyword(Keyword::FROM) {
+                None
+            } else {
+                Some(parser.parse_identifier()?)
+            };
+            parser.expect_keyword_is(Keyword::FROM)?;
+            let source = match parser.peek_token().token {
+                Token::AtSign => parse_snowflake_stage_name(parser)?.to_string(),
+                _ => parser.parse_literal_string()?,
+            };
+            let comment = if parser.parse_keyword(Keyword::COMMENT) {
+                parser.expect_token(&Token::Eq)?;
+                Some(parser.parse_literal_string()?)
+            } else {
+                None
+            };
+            AlterStreamlitOperation::AddVersion { alias, if_not_exists, source, comment }
         }
-        parser.expect_keywords(&[Keyword::VERSION, Keyword::FROM, Keyword::LAST])?;
-        AlterStreamlitOperation::AddLiveVersionFromLast
     } else if parser.parse_keyword(Keyword::COMMIT) {
         AlterStreamlitOperation::Commit
     } else if parser.parse_keyword(Keyword::ABORT) {
