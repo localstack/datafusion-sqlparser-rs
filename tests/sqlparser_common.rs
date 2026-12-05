@@ -6236,6 +6236,7 @@ fn parse_alter_table_alter_column_type() {
                     collation: None,
                     using: None,
                     had_set: true,
+                    rename_fields: false,
                 }
             );
         }
