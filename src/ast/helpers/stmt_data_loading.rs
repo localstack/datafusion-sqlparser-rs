@@ -41,6 +41,8 @@ pub struct StageParamsObject {
     pub undrop_retention: Option<Value>,
     /// Optional URL for the stage.
     pub url: Option<String>,
+    /// A stage path relative to a multi-location storage integration.
+    pub relative_url: Option<String>,
     /// Encryption-related key/value options.
     pub encryption: KeyValueOptions,
     /// Whether an ENCRYPTION clause was present, including an empty bag.
@@ -104,6 +106,9 @@ impl fmt::Display for StageParamsObject {
         }
         if let Some(ref url) = self.url {
             write!(f, " URL='{}'", escape_single_quote_string(url))?;
+        }
+        if let Some(ref relative_url) = self.relative_url {
+            write!(f, " RELATIVE_URL='{}'", escape_single_quote_string(relative_url))?;
         }
         if let Some(ref storage_integration) = self.storage_integration {
             write!(f, " STORAGE_INTEGRATION={storage_integration}")?;
