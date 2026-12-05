@@ -5203,6 +5203,7 @@ fn parse_stage_properties(
         delimiter: KeyValueOptionsDelimiter::Space,
     };
     let (mut url, mut storage_integration, mut endpoint) = (None, None, None);
+    let mut relative_url = None;
     let mut use_privatelink_endpoint = None;
     let mut aws_access_point_arn = None;
     let mut undrop_retention = None;
@@ -5222,6 +5223,12 @@ fn parse_stage_properties(
             url = Some(match parser.next_token().token {
                 Token::SingleQuotedString(word) => Ok(word),
                 _ => parser.expected_ref("a URL statement", parser.peek_token_ref()),
+            }?);
+        } else if relative_url.is_none() && parser.parse_keyword(Keyword::RELATIVE_URL) {
+            parser.expect_token(&Token::Eq)?;
+            relative_url = Some(match parser.next_token().token {
+                Token::SingleQuotedString(path) => Ok(path),
+                _ => parser.expected_ref("a relative URL", parser.peek_token_ref()),
             }?);
         } else if storage_integration.is_none()
             && parser.parse_keyword(Keyword::STORAGE_INTEGRATION)
@@ -5301,6 +5308,7 @@ fn parse_stage_properties(
         stage_params: StageParamsObject {
             undrop_retention,
             url,
+            relative_url,
             encryption,
             encryption_specified,
             endpoint,
@@ -5551,6 +5559,7 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
     let mut stage_params = StageParamsObject {
         undrop_retention: None,
         url: None,
+        relative_url: None,
         encryption: KeyValueOptions {
             options: vec![],
             delimiter: KeyValueOptionsDelimiter::Space,
@@ -5898,6 +5907,7 @@ pub fn parse_copy_files_into(parser: &mut Parser) -> Result<Statement, ParserErr
         stage_params: StageParamsObject {
             undrop_retention: None,
             url: None,
+            relative_url: None,
             encryption: KeyValueOptions {
                 options: vec![],
                 delimiter: KeyValueOptionsDelimiter::Space,

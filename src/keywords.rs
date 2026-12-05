@@ -1041,6 +1041,7 @@ define_keywords!(
     RELATIONSHIP,
     RELATIONSHIPS,
     RELATIVE,
+    RELATIVE_URL,
     RELAY,
     RELEASE,
     RELEASES,
