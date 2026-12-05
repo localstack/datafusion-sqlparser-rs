@@ -18,8 +18,10 @@
 //! Recursive visitors for ast Nodes. See [`Visitor`] for more details.
 
 #[cfg(not(feature = "std"))]
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 use core::ops::ControlFlow;
+#[cfg(feature = "std")]
+use std::sync::Arc;
 
 use crate::ast::{
     DataType, Expr, GroupByExpr, Ident, ObjectName, OrderBy, OrderByExpr, Query, Select, Statement,
@@ -242,6 +244,7 @@ macro_rules! visit_noop {
 
 visit_noop!(u8, u16, u32, u64, i8, i16, i32, i64, char, bool);
 visit_noop!(crate::tokenizer::Location, crate::tokenizer::Span);
+visit_noop!(Arc<str>);
 
 impl Visit for String {
     fn visit_dyn(&self, _visitor: &mut dyn Visitor<Break = ()>) -> ControlFlow<()> {

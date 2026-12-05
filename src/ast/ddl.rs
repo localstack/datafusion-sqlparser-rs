@@ -23,10 +23,13 @@ use alloc::{
     boxed::Box,
     format,
     string::{String, ToString},
+    sync::Arc,
     vec,
     vec::Vec,
 };
 use core::fmt::{self, Display, Write};
+#[cfg(feature = "std")]
+use std::sync::Arc;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -2274,6 +2277,8 @@ impl fmt::Display for SemanticViewClause {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 pub struct CreateSemanticView {
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub(crate) quoted_body_source: Option<Arc<str>>,
     /// `OR REPLACE` flag.
     pub or_replace: bool,
     /// `OR ALTER` flag.
@@ -2300,6 +2305,13 @@ pub struct CreateSemanticView {
     pub ai_verified_queries: Option<String>,
     /// `COPY GRANTS` flag.
     pub copy_grants: bool,
+}
+
+impl CreateSemanticView {
+    /// The decoded source when the declaration's spans are relative to a quoted SQL procedure body.
+    pub fn quoted_body_source(&self) -> Option<&str> {
+        self.quoted_body_source.as_deref()
+    }
 }
 
 impl fmt::Display for CreateSemanticView {
