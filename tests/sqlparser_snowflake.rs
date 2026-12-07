@@ -12049,6 +12049,23 @@ fn revoke_openflow_requires_target_name() {
 }
 
 #[test]
+fn application_reference_as_object_name() {
+    let mut parser = Parser::new(&SnowflakeDialect {})
+        .try_with_sql("REFERENCE('data_ref', 'binding_alias')")
+        .unwrap();
+    let TableFactor::Table { name, args: None, .. } = parser.parse_table_factor().unwrap() else {
+        panic!("expected a relation name, not a table function");
+    };
+    let [ObjectNamePart::Function(reference)] = name.0.as_slice() else {
+        panic!("expected an identifier generator, got {name:?}");
+    };
+    assert_eq!(reference.name, Ident::new("REFERENCE"));
+    assert_eq!(reference.args.len(), 2);
+    assert_eq!(name.to_string(), "REFERENCE('data_ref', 'binding_alias')");
+    snowflake().verified_stmt("SELECT * FROM reference");
+}
+
+#[test]
 fn copy_query_keeps_dollar_quoted_stage_location_out_of_table_factors() {
     for sql in [
         "COPY INTO @dst FROM (SELECT $1 FROM $$@src/$$)",
@@ -12120,4 +12137,19 @@ fn copy_scalar_subquery_in_unload_partition() {
         "COPY INTO @dst FROM (SELECT 1) PARTITION BY (SELECT $1 FROM $$@src/$$)",
         "Expected: identifier, found: $$@src/$$",
     );
+}
+
+#[test]
+fn ordinary_reference_names_keep_their_parenthesized_clauses() {
+    for sql in [
+        "CREATE TABLE reference (v NUMBER)",
+        "CREATE VIEW reference (v) AS SELECT 2",
+        "INSERT INTO reference (v) VALUES (1)",
+        "INSERT INTO reference (\"v\", w) VALUES (1, 2)",
+        "INSERT INTO REFERENCE('target') (v) VALUES (1)",
+        "CALL reference(2)",
+        "SELECT * FROM TABLE(reference('ordinary UDTF'))",
+    ] {
+        snowflake().verified_stmt(sql);
+    }
 }
