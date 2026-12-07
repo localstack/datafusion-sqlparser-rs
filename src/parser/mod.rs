@@ -8179,7 +8179,7 @@ impl<'a> Parser<'a> {
             && self.peek_keyword(Keyword::NULL)
             && (data_metric
                 || (matches!(self.peek_nth_token(1).token, Token::Word(ref word) if word.keyword == Keyword::LANGUAGE)
-                    && matches!(self.peek_nth_token(2).token, Token::Word(ref word) if word.value.eq_ignore_ascii_case("JAVASCRIPT") || word.value.eq_ignore_ascii_case("JAVA"))))
+                    && matches!(self.peek_nth_token(2).token, Token::Word(ref word) if ["JAVASCRIPT", "JAVA", "PYTHON"].iter().any(|language| word.value.eq_ignore_ascii_case(language)))))
         {
             self.next_token();
         }
@@ -8320,6 +8320,17 @@ impl<'a> Parser<'a> {
             } else {
                 break;
             }
+        }
+
+        if return_not_null
+            && scalar_return
+            && body.function_body.is_some()
+            && body.language.as_ref().is_some_and(|language| language.value.eq_ignore_ascii_case("PYTHON"))
+        {
+            options.push(SqlOption::KeyValue {
+                key: Ident::new("__snowflake$return_not_null").into(),
+                value: Expr::Value(Value::Boolean(true).into()),
+            });
         }
 
         Ok(CreateFunction {
