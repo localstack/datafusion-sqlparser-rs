@@ -3985,7 +3985,7 @@ pub fn parse_create_table(
     let mut non_string_comment_token = None;
     let options = parse_create_table_clauses(
         parser,
-        builder,
+        &mut builder,
         None,
         &mut non_string_comment_token,
         plain_dynamic.then_some(&mut deferred_lag_error),
@@ -3993,10 +3993,10 @@ pub fn parse_create_table(
     if let Some(error) = deferred_lag_error {
         return Err(error);
     }
-    if let (Some(token), Err(_) | Ok((_, true, _))) = (non_string_comment_token, &options) {
+    if let (Some(token), Err(_) | Ok((true, _))) = (non_string_comment_token, &options) {
         return parser.expected("string literal", token);
     }
-    options.map(|(builder, _, _)| builder.build())
+    options.map(|_| builder.build())
 }
 
 /// Token indices in a Snowflake CREATE TABLE header, relative to the supplied parser.
@@ -4018,12 +4018,13 @@ pub fn parse_create_table_ctas_header(
     let table_name = parser.parse_object_name(false).ok()?;
     let clauses_start = parser.index();
     let mut refresh_clauses = Vec::new();
-    let (_, _, query_as) = parse_create_table_clauses(
+    let mut builder = CreateTableBuilder::new(table_name);
+    builder.dynamic = dynamic;
+    builder.interactive = interactive;
+    builder.iceberg = iceberg;
+    let (_, query_as) = parse_create_table_clauses(
         parser,
-        CreateTableBuilder::new(table_name)
-            .dynamic(dynamic)
-            .interactive(interactive)
-            .iceberg(iceberg),
+        &mut builder,
         Some(&mut refresh_clauses),
         &mut None,
         None,
@@ -4197,11 +4198,11 @@ fn skip_data_metric_bindings(parser: &mut Parser) -> Result<(), ParserError> {
 
 fn parse_create_table_clauses(
     parser: &mut Parser,
-    mut builder: CreateTableBuilder,
+    builder: &mut CreateTableBuilder,
     mut refresh_clauses: Option<&mut Vec<Range<usize>>>,
     non_string_comment_token: &mut Option<TokenWithSpan>,
     mut deferred_lag_error: Option<&mut Option<ParserError>>,
-) -> Result<(CreateTableBuilder, bool, Option<usize>), ParserError> {
+) -> Result<(bool, Option<usize>), ParserError> {
     let header_only = refresh_clauses.is_some();
     let copy_list_grammar = if builder.procedure_scoped || builder.read_only {
         TableCopyListGrammar::Legacy
@@ -4285,7 +4286,7 @@ fn parse_create_table_clauses(
                 }
                 Keyword::COPY => {
                     parser.expect_keyword_is(Keyword::GRANTS)?;
-                    builder = builder.copy_grants(true);
+                    builder.copy_grants = true;
                 }
                 Keyword::COMMENT
                     if header_only
@@ -4329,10 +4330,10 @@ fn parse_create_table_clauses(
                 }
                 Keyword::AS => {
                     if header_only {
-                        return Ok((builder, saw_clone, Some(clause_start)));
+                        return Ok((saw_clone, Some(clause_start)));
                     }
                     let query = parser.parse_query()?;
-                    builder = builder.query(Some(query));
+                    builder.query = Some(query);
                 }
                 Keyword::CLONE => {
                     saw_clone = true;
@@ -4343,16 +4344,16 @@ fn parse_create_table_clauses(
                             None
                         }
                     };
-                    builder = builder.clone_clause(clone);
+                    builder.clone = clone;
                 }
                 Keyword::LIKE => {
                     let name = parser.parse_object_name(false)?;
-                    builder = builder.like(Some(CreateTableLikeKind::Plain(
+                    builder.like = Some(CreateTableLikeKind::Plain(
                         crate::ast::CreateTableLike {
                             name,
                             defaults: None,
                         },
-                    )));
+                    ));
                 }
                 Keyword::CLUSTER => {
                     parser.expect_keyword_is(Keyword::BY)?;
@@ -4362,11 +4363,11 @@ fn parse_create_table_clauses(
                     ));
                     parser.expect_token(&Token::RParen)?;
 
-                    builder = builder.cluster_by(cluster_by)
+                    builder.cluster_by = cluster_by;
                 }
                 Keyword::ENABLE_SCHEMA_EVOLUTION => {
                     parser.expect_token(&Token::Eq)?;
-                    builder = builder.enable_schema_evolution(Some(parser.parse_boolean_string()?));
+                    builder.enable_schema_evolution = Some(parser.parse_boolean_string()?);
                 }
                 Keyword::NoKeyword
                     if builder.iceberg
@@ -4382,20 +4383,20 @@ fn parse_create_table_clauses(
                 }
                 Keyword::ERROR_LOGGING => {
                     parser.expect_token(&Token::Eq)?;
-                    builder = builder.error_logging(Some(parser.parse_boolean_string()?));
+                    builder.error_logging = Some(parser.parse_boolean_string()?);
                 }
                 Keyword::ROW_TIMESTAMP => {
                     parser.expect_token(&Token::Eq)?;
-                    builder = builder.row_timestamp(Some(parser.parse_boolean_string()?));
+                    builder.row_timestamp = Some(parser.parse_boolean_string()?);
                 }
                 Keyword::CHANGE_TRACKING => {
                     parser.expect_token(&Token::Eq)?;
-                    builder = builder.change_tracking(Some(parser.parse_boolean_string()?));
+                    builder.change_tracking = Some(parser.parse_boolean_string()?);
                 }
                 Keyword::STAGE_FILE_FORMAT => {
                     parser.expect_token(&Token::Eq)?;
                     let options = parser.parse_key_value_options(true, &[], false)?;
-                    builder = builder.stage_file_format(Some(options));
+                    builder.stage_file_format = Some(options);
                 }
                 Keyword::DATA_RETENTION_TIME_IN_DAYS => {
                     parser.expect_token(&Token::Eq)?;
@@ -4406,7 +4407,7 @@ fn parse_create_table_clauses(
                     } else {
                         Some(parser.parse_literal_uint()?)
                     };
-                    builder = builder.data_retention_time_in_days(retention);
+                    builder.data_retention_time_in_days = retention;
                 }
                 Keyword::MAX_DATA_EXTENSION_TIME_IN_DAYS => {
                     parser.expect_token(&Token::Eq)?;
@@ -4421,17 +4422,16 @@ fn parse_create_table_clauses(
                         } else {
                             Some(parser.parse_literal_uint()?)
                         };
-                    builder = builder.max_data_extension_time_in_days(max_data_extension_time_in_days);
+                    builder.max_data_extension_time_in_days = max_data_extension_time_in_days;
                 }
                 Keyword::DEFAULT_DDL_COLLATION => {
                     parser.expect_token(&Token::Eq)?;
                     let default_ddl_collation = parser.parse_literal_string()?;
-                    builder = builder.default_ddl_collation(Some(default_ddl_collation));
+                    builder.default_ddl_collation = Some(default_ddl_collation);
                 }
                 Keyword::ICEBERG_DEFAULT_DDL_COLLATION => {
                     parser.expect_token(&Token::Eq)?;
-                    builder =
-                        builder.iceberg_default_ddl_collation(Some(parser.parse_literal_string()?));
+                    builder.iceberg_default_ddl_collation = Some(parser.parse_literal_string()?);
                 }
                 // WITH is optional, we just verify that next token is one of the expected ones and
                 // fallback to the default match statement
@@ -4453,12 +4453,12 @@ fn parse_create_table_clauses(
                 Keyword::AGGREGATION => {
                     parser.expect_keyword_is(Keyword::POLICY)?;
                     let aggregation_policy = parser.parse_object_name(false)?;
-                    builder = builder.with_aggregation_policy(Some(aggregation_policy));
+                    builder.with_aggregation_policy = Some(aggregation_policy);
                     if parser.parse_keywords(&[Keyword::ENTITY, Keyword::KEY]) {
                         parser.expect_token(&Token::LParen)?;
                         let columns = parser.parse_comma_separated(|p| p.parse_identifier())?;
                         parser.expect_token(&Token::RParen)?;
-                        builder = builder.aggregation_policy_entity_key(columns);
+                        builder.aggregation_policy_entity_key = columns;
                     }
                 }
                 Keyword::ENTITY if builder.with_aggregation_policy.is_some() => {
@@ -4466,7 +4466,7 @@ fn parse_create_table_clauses(
                     parser.expect_token(&Token::LParen)?;
                     let columns = parser.parse_comma_separated(|p| p.parse_identifier())?;
                     parser.expect_token(&Token::RParen)?;
-                    builder = builder.aggregation_policy_entity_key(columns);
+                    builder.aggregation_policy_entity_key = columns;
                 }
                 Keyword::ROW => {
                     parser.expect_keywords(&[Keyword::ACCESS, Keyword::POLICY])?;
@@ -4475,8 +4475,7 @@ fn parse_create_table_clauses(
                     let columns =
                         parser.parse_parenthesized_column_list(IsOptional::Mandatory, true)?;
 
-                    builder =
-                        builder.with_row_access_policy(Some(RowAccessPolicy::new(policy, columns)))
+                    builder.with_row_access_policy = Some(RowAccessPolicy::new(policy, columns));
                 }
                 Keyword::JOIN if header_only => {
                     parser.expect_keyword_is(Keyword::POLICY)?;
@@ -4499,20 +4498,20 @@ fn parse_create_table_clauses(
                     let columns = parser.parse_comma_separated(|p| p.parse_identifier())?;
                     parser.expect_token(&Token::RParen)?;
 
-                    builder = builder.with_storage_lifecycle_policy(Some(StorageLifecyclePolicy {
+                    builder.with_storage_lifecycle_policy = Some(StorageLifecyclePolicy {
                         policy,
                         on: columns,
-                    }))
+                    });
                 }
                 Keyword::TAG => {
                     parser.expect_token(&Token::LParen)?;
                     let tags = parser.parse_comma_separated(Parser::parse_tag)?;
                     parser.expect_token(&Token::RParen)?;
-                    builder = builder.with_tags(Some(tags));
+                    builder.with_tags = Some(tags);
                 }
                 Keyword::ON if parser.parse_keyword(Keyword::COMMIT) => {
                     let on_commit = Some(parser.parse_create_table_on_commit()?);
-                    builder = builder.on_commit(on_commit);
+                    builder.on_commit = on_commit;
                 }
                 Keyword::EXTERNAL_VOLUME => {
                     parser.expect_token(&Token::Eq)?;
@@ -4536,7 +4535,7 @@ fn parse_create_table_clauses(
                 }
                 Keyword::REFRESH_ON_CREATE => {
                     parser.expect_token(&Token::Eq)?;
-                    builder = builder.refresh_on_create(Some(parser.parse_boolean_string()?));
+                    builder.refresh_on_create = Some(parser.parse_boolean_string()?);
                 }
                 Keyword::PATTERN if builder.iceberg => {
                     parser.expect_token(&Token::Eq)?;
@@ -4546,7 +4545,7 @@ fn parse_create_table_clauses(
                             value: Expr::Value(Value::Null.into()),
                         });
                     } else {
-                        builder = builder.pattern(Some(parser.parse_literal_string()?));
+                        builder.pattern = Some(parser.parse_literal_string()?);
                     }
                 }
                 Keyword::BASE_LOCATION => {
@@ -4555,7 +4554,7 @@ fn parse_create_table_clauses(
                 }
                 Keyword::PARTITION => {
                     parser.expect_keyword_is(Keyword::BY)?;
-                    builder = builder.partition_by(Some(Box::new(parser.parse_expr()?)));
+                    builder.partition_by = Some(Box::new(parser.parse_expr()?));
                 }
                 Keyword::METADATA_FILE_PATH => {
                     parser.expect_token(&Token::Eq)?;
@@ -4576,7 +4575,7 @@ fn parse_create_table_clauses(
                         Some(parse_storage_serialization_policy(parser)?);
                 }
                 Keyword::IF if parser.parse_keywords(&[Keyword::NOT, Keyword::EXISTS]) => {
-                    builder = builder.if_not_exists(true);
+                    builder.if_not_exists = true;
                 }
                 Keyword::TARGET_LAG
                     if header_only
@@ -4606,12 +4605,12 @@ fn parse_create_table_clauses(
                             (literal, _) => literal?,
                         }
                     };
-                    builder = builder.target_lag(Some(target_lag));
+                    builder.target_lag = Some(target_lag);
                 }
                 Keyword::WAREHOUSE => {
                     parser.expect_token(&Token::Eq)?;
                     let warehouse = parser.parse_identifier()?;
-                    builder = builder.warehouse(Some(warehouse.value));
+                    builder.warehouse = Some(warehouse.value);
                 }
                 Keyword::INITIALIZATION_WAREHOUSE => {
                     parser.expect_token(&Token::Eq)?;
@@ -4626,7 +4625,7 @@ fn parse_create_table_clauses(
                     } else {
                         Some(parser.parse_identifier()?.value)
                     };
-                    builder = builder.initialization_warehouse(warehouse);
+                    builder.initialization_warehouse = warehouse;
                 }
                 Keyword::SCHEDULER => {
                     parser.expect_token(&Token::Eq)?;
@@ -4640,14 +4639,14 @@ fn parse_create_table_clauses(
                         Token::Word(w) => w.value.clone(),
                         _ => return parser.expected("a scheduler value", value_token),
                     };
-                    builder = builder.scheduler(Some(scheduler));
+                    builder.scheduler = Some(scheduler);
                 }
                 Keyword::IMMUTABLE => {
                     parser.expect_keyword_is(Keyword::WHERE)?;
                     parser.expect_token(&Token::LParen)?;
                     let predicate = parser.parse_expr()?;
                     parser.expect_token(&Token::RParen)?;
-                    builder = builder.immutable_where(Some(predicate.to_string()));
+                    builder.immutable_where = Some(predicate.to_string());
                 }
                 Keyword::NoKeyword if word.value.eq_ignore_ascii_case("FROZEN") => {
                     parser.expect_keyword_is(Keyword::WHERE)?;
@@ -4660,16 +4659,16 @@ fn parse_create_table_clauses(
                             "FROZEN WHERE clauses cannot contain subqueries".to_string(),
                         ));
                     }
-                    builder = builder.immutable_where(Some(predicate.to_string()));
+                    builder.immutable_where = Some(predicate.to_string());
                 }
                 Keyword::NoKeyword if word.value.eq_ignore_ascii_case("BACKFILL") => {
                     parser.expect_keyword_is(Keyword::FROM)?;
-                    builder = builder.backfill_from(Some(parser.parse_object_name(false)?));
+                    builder.backfill_from = Some(parser.parse_object_name(false)?);
                 }
                 Keyword::AT | Keyword::BEFORE => {
                     parser.prev_token();
                     let version = parser.maybe_parse_table_version()?;
-                    builder = builder.version(version);
+                    builder.version = version;
                 }
                 Keyword::REFRESH_MODE => {
                     parser.expect_token(&Token::Eq)?;
@@ -4690,13 +4689,13 @@ fn parse_create_table_clauses(
                         "CUSTOM_INCREMENTAL" => Some(RefreshModeKind::CustomIncremental),
                         _ => Some(RefreshModeKind::Invalid(value.to_string())),
                     };
-                    builder = builder.refresh_mode(refresh_mode);
+                    builder.refresh_mode = refresh_mode;
                 }
                 Keyword::REFRESH => {
-                    builder = builder.refresh_using(Some(parse_refresh_using(parser)?));
+                    builder.refresh_using = Some(parse_refresh_using(parser)?);
                 }
                 Keyword::START => {
-                    builder = builder.start_at(Some(parse_dynamic_table_start_at(parser)?));
+                    builder.start_at = Some(parse_dynamic_table_start_at(parser)?);
                 }
                 Keyword::INITIALIZE => {
                     parser.expect_token(&Token::Eq)?;
@@ -4711,10 +4710,10 @@ fn parse_create_table_clauses(
                         "ON_SCHEDULE" => Some(InitializeKind::OnSchedule),
                         _ => Some(InitializeKind::Invalid(value.to_string())),
                     };
-                    builder = builder.initialize(initialize);
+                    builder.initialize = initialize;
                 }
                 Keyword::REQUIRE if parser.parse_keyword(Keyword::USER) => {
-                    builder = builder.require_user(true);
+                    builder.require_user = true;
                 }
                 Keyword::EXECUTE if header_only && builder.dynamic => {
                     parser.expect_keywords(&[Keyword::AS, Keyword::USER])?;
@@ -4757,7 +4756,8 @@ fn parse_create_table_clauses(
                 }
                 parser.prev_token();
                 let (columns, constraints) = parser.parse_columns()?;
-                builder = builder.columns(columns).constraints(constraints);
+                builder.columns = columns;
+                builder.constraints = constraints;
             }
             // Snowflake accepts Iceberg table options either space- or comma-separated.
             Token::Comma => {}
@@ -4813,7 +4813,7 @@ fn parse_create_table_clauses(
             .is_some_and(|query| query.body.as_select().is_some())
         && deferred_lag_error.is_some_and(|error| error.take().is_some())
     {
-        builder = builder.target_lag(Some("null".to_string()));
+        builder.target_lag = Some("null".to_string());
     }
 
     let table_options = if !plain_options.is_empty() {
@@ -4822,7 +4822,7 @@ fn parse_create_table_clauses(
         crate::ast::CreateTableOptions::None
     };
 
-    builder = builder.table_options(table_options);
+    builder.table_options = table_options;
     builder.data_retention_time_in_days_null = retention_is_null
         && !matches!(
             (
@@ -4856,7 +4856,7 @@ fn parse_create_table_clauses(
         ));
     }
 
-    Ok((builder, saw_clone, None))
+    Ok((saw_clone, None))
 }
 
 fn parse_refresh_using(parser: &mut Parser) -> Result<Box<Query>, ParserError> {
