@@ -1738,7 +1738,7 @@ impl<'a> Parser<'a> {
 
         let table_names = self.parse_comma_separated(|p| {
             let only = p.parse_keyword(Keyword::ONLY);
-            let mut name = p.parse_object_name(false)?;
+            let mut name = p.parse_relation_name(false)?;
             if let [ObjectNamePart::Identifier(function)] = name.0.as_slice() {
                 if function.quote_style.is_none()
                     && function.value.eq_ignore_ascii_case("ERROR_TABLE")
@@ -19313,8 +19313,59 @@ impl<'a> Parser<'a> {
             self.parse_parenthesized(|p| p.parse_query())
                 .map(TableObject::TableQuery)
         } else {
+            if let Some(ident) = self.peek_relation_identifier_generator() {
+                let index = self.index;
+                self.next_token();
+                if !self.peek_subquery_start() {
+                    let columns = self.maybe_parse(|parser| {
+                        parser.parse_parenthesized_column_list_inner(Mandatory, false, |parser| {
+                            if matches!(parser.peek_token_ref().token, Token::SingleQuotedString(_)) {
+                                return parser.expected_ref("column name", parser.peek_token_ref());
+                            }
+                            parser.parse_identifier()
+                        })
+                    })?;
+                    if columns.is_none() {
+                        return self.parse_identifier_generator(ident).map(|function| {
+                            TableObject::TableName(ObjectName(vec![function]))
+                        });
+                    }
+                }
+                self.index = index;
+            }
             self.parse_object_name(false).map(TableObject::TableName)
         }
+    }
+
+    fn peek_relation_identifier_generator(&self) -> Option<Ident> {
+        let token = self.peek_token_ref();
+        let Token::Word(word) = &token.token else {
+            return None;
+        };
+        if self.peek_nth_token_ref(1).token != Token::LParen {
+            return None;
+        }
+        let ident = word.to_ident(token.span);
+        self.dialect
+            .is_relation_identifier_generating_function_name(&ident)
+            .then_some(ident)
+    }
+
+    /// Parse a relation operand, including dialect-specific identifier generators.
+    pub fn parse_relation_name(&mut self, in_table_clause: bool) -> Result<ObjectName, ParserError> {
+        if let Some(ident) = self.peek_relation_identifier_generator() {
+            self.next_token();
+            let function = self.parse_identifier_generator(ident)?;
+            return Ok(ObjectName(vec![function]));
+        }
+        self.parse_object_name(in_table_clause)
+    }
+
+    fn parse_identifier_generator(&mut self, name: Ident) -> Result<ObjectNamePart, ParserError> {
+        self.expect_token(&Token::LParen)?;
+        let args = self.parse_comma_separated0(Self::parse_function_args, Token::RParen)?;
+        self.expect_token(&Token::RParen)?;
+        Ok(ObjectNamePart::Function(ObjectNamePartFunction { name, args }))
     }
 
     /// Parse a possibly qualified, possibly quoted identifier, e.g.
@@ -19377,11 +19428,7 @@ impl<'a> Parser<'a> {
                         .dialect
                         .is_identifier_generating_function_name(&ident, &parts)
                     {
-                        self.expect_token(&Token::LParen)?;
-                        let args: Vec<FunctionArg> =
-                            self.parse_comma_separated0(Self::parse_function_args, Token::RParen)?;
-                        self.expect_token(&Token::RParen)?;
-                        ObjectNamePart::Function(ObjectNamePartFunction { name: ident, args })
+                        self.parse_identifier_generator(ident)?
                     } else {
                         ObjectNamePart::Identifier(ident)
                     };
@@ -20439,7 +20486,11 @@ impl<'a> Parser<'a> {
                             Keyword::USER => DescribeObjectType::User,
                             _ => return self.expected("a describe object type", self.peek_token()),
                         };
-                        let object_name = self.parse_object_name(false)?;
+                        let object_name = if object_type == DescribeObjectType::Table {
+                            self.parse_relation_name(false)?
+                        } else {
+                            self.parse_object_name(false)?
+                        };
                         // Snowflake `DESC TABLE <name> [ TYPE = { COLUMNS | STAGE } ]`.
                         // The modifier is only valid for TABLE; COLUMNS is the default.
                         let table_type = if object_type == DescribeObjectType::Table
@@ -22276,7 +22327,7 @@ impl<'a> Parser<'a> {
         extended: bool,
         full: bool,
     ) -> Result<Statement, ParserError> {
-        let show_options = self.parse_show_stmt_options()?;
+        let show_options = self.parse_show_stmt_options_inner(Self::maybe_parse_show_stmt_limit, true)?;
         Ok(Statement::ShowColumns {
             extended,
             full,
@@ -23073,7 +23124,7 @@ impl<'a> Parser<'a> {
             return self.expected_ref("table name", self.peek_token_ref());
         }
 
-        let name = self.parse_object_name(true)?;
+        let name = self.parse_relation_name(true)?;
 
         let inheritance = if only {
             if only_parenthesized {
@@ -29279,15 +29330,23 @@ impl<'a> Parser<'a> {
         &mut self,
         parse_limit: impl FnOnce(&mut Self) -> Result<Option<Expr>, ParserError>,
     ) -> Result<ShowStatementOptions, ParserError> {
+        self.parse_show_stmt_options_inner(parse_limit, false)
+    }
+
+    fn parse_show_stmt_options_inner(
+        &mut self,
+        parse_limit: impl FnOnce(&mut Self) -> Result<Option<Expr>, ParserError>,
+        allow_relation_identifier_generator: bool,
+    ) -> Result<ShowStatementOptions, ParserError> {
         let show_in;
         let mut filter_position = None;
         if self.dialect.supports_show_like_before_in() {
             if let Some(filter) = self.parse_show_statement_filter()? {
                 filter_position = Some(ShowStatementFilterPosition::Infix(filter));
             }
-            show_in = self.maybe_parse_show_stmt_in()?;
+            show_in = self.maybe_parse_show_stmt_in_inner(allow_relation_identifier_generator)?;
         } else {
-            show_in = self.maybe_parse_show_stmt_in()?;
+            show_in = self.maybe_parse_show_stmt_in_inner(allow_relation_identifier_generator)?;
             if let Some(filter) = self.parse_show_statement_filter()? {
                 filter_position = Some(ShowStatementFilterPosition::Suffix(filter));
             }
@@ -29307,6 +29366,13 @@ impl<'a> Parser<'a> {
     /// Parse the optional scope in a `SHOW` statement.
     pub fn maybe_parse_show_stmt_in(
         &mut self,
+    ) -> Result<Option<ShowStatementIn>, ParserError> {
+        self.maybe_parse_show_stmt_in_inner(false)
+    }
+
+    fn maybe_parse_show_stmt_in_inner(
+        &mut self,
+        allow_relation_identifier_generator: bool,
     ) -> Result<Option<ShowStatementIn>, ParserError> {
         let clause = match self.parse_one_of_keywords(&[Keyword::FROM, Keyword::IN]) {
             Some(Keyword::FROM) => ShowStatementInClause::FROM,
@@ -29354,7 +29420,13 @@ impl<'a> Parser<'a> {
                 // may fail because the statement ends.
                 let application_package =
                     parent_kw == Keyword::APPLICATION && self.parse_keyword(Keyword::PACKAGE);
-                let parent_name = self.maybe_parse(|p| p.parse_object_name(false))?;
+                let parent_name = self.maybe_parse(|parser| {
+                    if allow_relation_identifier_generator && parent_kw == Keyword::TABLE {
+                        parser.parse_relation_name(false)
+                    } else {
+                        parser.parse_object_name(false)
+                    }
+                })?;
                 match parent_kw {
                     Keyword::ACCOUNT => (Some(ShowStatementInParentType::Account), parent_name),
                     Keyword::APPLICATION if application_package => (
