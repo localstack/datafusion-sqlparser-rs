@@ -1,0 +1,1 @@
+CREATE FUNCTION f() RETURNS INT NULL LANGUAGE PYTHON HANDLER='run' AS $$def run(): return None$$;
