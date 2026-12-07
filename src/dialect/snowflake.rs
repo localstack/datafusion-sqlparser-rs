@@ -1941,6 +1941,10 @@ impl Dialect for SnowflakeDialect {
     }
 
     // see https://docs.snowflake.com/en/sql-reference/identifiers-syntax.html
+    fn is_keyword(&self, keyword: Keyword) -> bool {
+        !matches!(keyword, Keyword::KEEP | Keyword::OTHERS | Keyword::SIBLINGS)
+    }
+
     fn is_identifier_start(&self, ch: char) -> bool {
         ch.is_ascii_lowercase() || ch.is_ascii_uppercase() || ch == '_'
     }

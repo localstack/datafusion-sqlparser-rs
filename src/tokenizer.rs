@@ -1314,7 +1314,21 @@ impl<'a> Tokenizer<'a> {
             return Ok(Some(Token::Number(s, false)));
         }
 
-        Ok(Some(Token::make_word_owned(word, None)))
+        Ok(Some(self.make_unquoted_word(word)))
+    }
+
+    fn make_unquoted_word(&self, value: String) -> Token {
+        let keyword = keyword_lookup(&value, None);
+        let keyword = if keyword == Keyword::NoKeyword || self.dialect.is_keyword(keyword) {
+            keyword
+        } else {
+            Keyword::NoKeyword
+        };
+        Token::Word(Word {
+            keyword,
+            value,
+            quote_style: None,
+        })
     }
 
     /// Get the next token or return None
@@ -1379,7 +1393,7 @@ impl<'a> Tokenizer<'a> {
                         _ => {
                             // regular identifier starting with an "b" or "B"
                             let s = self.tokenize_word(b, chars);
-                            Ok(Some(Token::make_word_owned(s, None)))
+                            Ok(Some(self.make_unquoted_word(s)))
                         }
                     }
                 }
@@ -1406,7 +1420,7 @@ impl<'a> Tokenizer<'a> {
                         _ => {
                             // regular identifier starting with an "r" or "R"
                             let s = self.tokenize_word(b, chars);
-                            Ok(Some(Token::make_word_owned(s, None)))
+                            Ok(Some(self.make_unquoted_word(s)))
                         }
                     }
                 }
@@ -1431,13 +1445,13 @@ impl<'a> Tokenizer<'a> {
                                     .map(|s| Some(Token::NationalQuoteDelimitedStringLiteral(s)))
                             } else {
                                 let s = self.tokenize_word(String::from_iter([n, q]), chars);
-                                Ok(Some(Token::make_word_owned(s, None)))
+                                Ok(Some(self.make_unquoted_word(s)))
                             }
                         }
                         _ => {
                             // regular identifier starting with an "N"
                             let s = self.tokenize_word(n, chars);
-                            Ok(Some(Token::make_word_owned(s, None)))
+                            Ok(Some(self.make_unquoted_word(s)))
                         }
                     }
                 }
@@ -1448,7 +1462,7 @@ impl<'a> Tokenizer<'a> {
                             .map(|s| Some(Token::QuoteDelimitedStringLiteral(s)))
                     } else {
                         let s = self.tokenize_word(q, chars);
-                        Ok(Some(Token::make_word_owned(s, None)))
+                        Ok(Some(self.make_unquoted_word(s)))
                     }
                 }
                 // PostgreSQL accepts "escape" string constants, which are an extension to the SQL standard.
@@ -1464,7 +1478,7 @@ impl<'a> Tokenizer<'a> {
                         _ => {
                             // regular identifier starting with an "E" or "e"
                             let s = self.tokenize_word(x, chars);
-                            Ok(Some(Token::make_word_owned(s, None)))
+                            Ok(Some(self.make_unquoted_word(s)))
                         }
                     }
                 }
@@ -1483,7 +1497,7 @@ impl<'a> Tokenizer<'a> {
                     }
                     // regular identifier starting with an "U" or "u"
                     let s = self.tokenize_word(x, chars);
-                    Ok(Some(Token::make_word_owned(s, None)))
+                    Ok(Some(self.make_unquoted_word(s)))
                 }
                 // The spec only allows an uppercase 'X' to introduce a hex
                 // string, but PostgreSQL, at least, allows a lowercase 'x' too.
@@ -1498,7 +1512,7 @@ impl<'a> Tokenizer<'a> {
                         _ => {
                             // regular identifier starting with an "X"
                             let s = self.tokenize_word(x, chars);
-                            Ok(Some(Token::make_word_owned(s, None)))
+                            Ok(Some(self.make_unquoted_word(s)))
                         }
                     }
                 }
@@ -1745,12 +1759,12 @@ impl<'a> Tokenizer<'a> {
 
                             if !word.is_empty() {
                                 s += word.as_str();
-                                return Ok(Some(Token::make_word_owned(s, None)));
+                                return Ok(Some(self.make_unquoted_word(s)));
                             }
                         } else if prev_token == Some(&Token::Period) {
                             // If the previous token was a period, thus not belonging to a number,
                             // the value we have is part of an identifier.
-                            return Ok(Some(Token::make_word_owned(s, None)));
+                            return Ok(Some(self.make_unquoted_word(s)));
                         }
                     }
 

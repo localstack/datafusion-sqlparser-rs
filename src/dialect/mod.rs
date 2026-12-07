@@ -304,6 +304,11 @@ pub trait Dialect: Debug + Any {
     /// Determine if a character is a valid unquoted identifier character
     fn is_identifier_part(&self, ch: char) -> bool;
 
+    /// Whether a word from the shared keyword table is a keyword in this dialect.
+    fn is_keyword(&self, _keyword: Keyword) -> bool {
+        true
+    }
+
     /// Most dialects do not have custom operators. Override this method to provide custom operators.
     fn is_custom_operator_part(&self, _ch: char) -> bool {
         false
