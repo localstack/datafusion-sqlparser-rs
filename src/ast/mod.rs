@@ -841,6 +841,52 @@ pub enum CastKind {
     QuestionDoubleColon(AttachedToken),
 }
 
+/// The spelling of an [`Expr::IsNull`] test.
+#[derive(Debug, Copy, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum IsNullSyntax {
+    /// `<expr> IS NULL`
+    IsNull,
+    /// `<expr> ISNULL`
+    SingleKeyword,
+}
+
+impl fmt::Display for IsNullSyntax {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            IsNullSyntax::IsNull => f.write_str("IS NULL"),
+            IsNullSyntax::SingleKeyword => f.write_str("ISNULL"),
+        }
+    }
+}
+
+/// The spelling of an [`Expr::IsNotNull`] test.
+///
+/// In SQLite `IS NOT` is a binary operator, so `a NOT NULL + 1` means
+/// `(a NOT NULL) + 1` while `a IS NOT NULL + 1` means `a IS NOT (NULL + 1)`.
+#[derive(Debug, Copy, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum IsNotNullSyntax {
+    /// `<expr> IS NOT NULL`
+    IsNotNull,
+    /// `<expr> NOT NULL`
+    NotNull,
+    /// `<expr> NOTNULL`
+    SingleKeyword,
+}
+
+impl fmt::Display for IsNotNullSyntax {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            IsNotNullSyntax::IsNotNull => f.write_str("IS NOT NULL"),
+            IsNotNullSyntax::NotNull => f.write_str("NOT NULL"),
+            IsNotNullSyntax::SingleKeyword => f.write_str("NOTNULL"),
+        }
+    }
+}
+
 /// `MATCH` type for constraint references
 ///
 /// See: <https://www.postgresql.org/docs/current/sql-createtable.html#SQL-CREATETABLE-PARMS-REFERENCES>
@@ -1038,9 +1084,19 @@ pub enum Expr {
     /// `IS NOT TRUE` operator
     IsNotTrue(Box<Expr>),
     /// `IS NULL` operator
-    IsNull(Box<Expr>),
+    IsNull {
+        /// The tested expression.
+        expr: Box<Expr>,
+        /// How the test was written.
+        syntax: IsNullSyntax,
+    },
     /// `IS NOT NULL` operator
-    IsNotNull(Box<Expr>),
+    IsNotNull {
+        /// The tested expression.
+        expr: Box<Expr>,
+        /// How the test was written.
+        syntax: IsNotNullSyntax,
+    },
     /// `IS UNKNOWN` operator
     IsUnknown(Box<Expr>),
     /// `IS NOT UNKNOWN` operator
@@ -1167,7 +1223,7 @@ pub enum Expr {
         /// true for REGEXP, false for RLIKE (no difference in semantics)
         regexp: bool,
     },
-    /// `ANY` operation e.g. `foo > ANY(bar)`, comparison operator is one of `[=, >, <, =>, =<, !=]`
+    /// `ANY` operation e.g. `foo > ANY(bar)`
     /// <https://docs.snowflake.com/en/sql-reference/operators-subquery#all-any>
     AnyOp {
         /// Left operand.
@@ -1179,7 +1235,7 @@ pub enum Expr {
         /// ANY and SOME are synonymous: <https://docs.cloudera.com/cdw-runtime/cloud/using-hiveql/topics/hive_comparison_predicates.html>
         is_some: bool,
     },
-    /// `ALL` operation e.g. `foo > ALL(bar)`, comparison operator is one of `[=, >, <, =>, =<, !=]`
+    /// `ALL` operation e.g. `foo > ALL(bar)`
     /// <https://docs.snowflake.com/en/sql-reference/operators-subquery#all-any>
     AllOp {
         /// Left operand.
@@ -1870,8 +1926,8 @@ impl fmt::Display for Expr {
             Expr::IsNotTrue(ast) => write!(f, "{ast} IS NOT TRUE"),
             Expr::IsFalse(ast) => write!(f, "{ast} IS FALSE"),
             Expr::IsNotFalse(ast) => write!(f, "{ast} IS NOT FALSE"),
-            Expr::IsNull(ast) => write!(f, "{ast} IS NULL"),
-            Expr::IsNotNull(ast) => write!(f, "{ast} IS NOT NULL"),
+            Expr::IsNull { expr, syntax } => write!(f, "{expr} {syntax}"),
+            Expr::IsNotNull { expr, syntax } => write!(f, "{expr} {syntax}"),
             Expr::IsUnknown(ast) => write!(f, "{ast} IS UNKNOWN"),
             Expr::IsNotUnknown(ast) => write!(f, "{ast} IS NOT UNKNOWN"),
             Expr::IsJson {
@@ -2500,6 +2556,9 @@ impl fmt::Display for WindowSpec {
             } else {
                 write!(f, "{} {}", window_frame.units, window_frame.start_bound)?;
             }
+            if let Some(exclusion) = &window_frame.exclusion {
+                write!(f, " {exclusion}")?;
+            }
         }
         Ok(())
     }
@@ -2522,7 +2581,8 @@ pub struct WindowFrame {
     /// indicates the shorthand form (e.g. `ROWS 1 PRECEDING`), which must
     /// behave the same as `end_bound = WindowFrameBound::CurrentRow`.
     pub end_bound: Option<WindowFrameBound>,
-    // TBD: EXCLUDE
+    /// The optional exclusion clause for the window frame.
+    pub exclusion: Option<WindowFrameExclusion>,
 }
 
 impl Default for WindowFrame {
@@ -2534,6 +2594,7 @@ impl Default for WindowFrame {
             units: WindowFrameUnits::Range,
             start_bound: WindowFrameBound::Preceding(None),
             end_bound: None,
+            exclusion: None,
         }
     }
 }
@@ -2606,6 +2667,36 @@ impl fmt::Display for WindowFrameBound {
             WindowFrameBound::Preceding(Some(n)) => write!(f, "{n} PRECEDING"),
             WindowFrameBound::Following(Some(n)) => write!(f, "{n} FOLLOWING"),
         }
+    }
+}
+
+/// Specifies rows to exclude from a window frame.
+#[derive(Debug, Copy, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum WindowFrameExclusion {
+    /// `EXCLUDE CURRENT ROW`
+    CurrentRow,
+    /// `EXCLUDE GROUP`
+    Group,
+    /// `EXCLUDE TIES`
+    Ties,
+    /// `EXCLUDE NO OTHERS`
+    NoOthers,
+}
+
+impl fmt::Display for WindowFrameExclusion {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(
+            f,
+            "EXCLUDE {}",
+            match self {
+                WindowFrameExclusion::CurrentRow => "CURRENT ROW",
+                WindowFrameExclusion::Group => "GROUP",
+                WindowFrameExclusion::Ties => "TIES",
+                WindowFrameExclusion::NoOthers => "NO OTHERS",
+            }
+        )
     }
 }
 
@@ -2701,10 +2792,14 @@ pub enum CommentObject {
     Collation,
     /// A table column.
     Column,
+    /// A table constraint, `CONSTRAINT name ON table`.
+    Constraint,
     /// A database.
     Database,
     /// A domain.
     Domain,
+    /// A domain constraint, `CONSTRAINT name ON DOMAIN domain`.
+    DomainConstraint,
     /// An extension.
     Extension,
     /// A foreign table.
@@ -2739,6 +2834,9 @@ impl fmt::Display for CommentObject {
             CommentObject::Alert => f.write_str("ALERT"),
             CommentObject::Collation => f.write_str("COLLATION"),
             CommentObject::Column => f.write_str("COLUMN"),
+            CommentObject::Constraint | CommentObject::DomainConstraint => {
+                f.write_str("CONSTRAINT")
+            }
             CommentObject::Database => f.write_str("DATABASE"),
             CommentObject::Domain => f.write_str("DOMAIN"),
             CommentObject::Extension => f.write_str("EXTENSION"),
@@ -5162,6 +5260,8 @@ pub enum Statement {
         object_type: CommentObject,
         /// Name of the object the comment applies to.
         object_name: ObjectName,
+        /// Table or domain owning the object, for `CONSTRAINT name ON [DOMAIN] parent`.
+        parent_name: Option<ObjectName>,
         /// Optional comment text (None to remove comment).
         comment: Option<String>,
         /// An optional `IF EXISTS` clause. (Non-standard.)
@@ -9994,6 +10094,7 @@ impl fmt::Display for Statement {
             Statement::Comment {
                 object_type,
                 object_name,
+                parent_name,
                 comment,
                 if_exists,
             } => {
@@ -10001,7 +10102,16 @@ impl fmt::Display for Statement {
                 if *if_exists {
                     write!(f, "IF EXISTS ")?
                 };
-                write!(f, "ON {object_type} {object_name} IS ")?;
+                write!(f, "ON {object_type} {object_name} ")?;
+                if let Some(parent_name) = parent_name {
+                    let domain = if *object_type == CommentObject::DomainConstraint {
+                        "DOMAIN "
+                    } else {
+                        ""
+                    };
+                    write!(f, "ON {domain}{parent_name} ")?;
+                }
+                write!(f, "IS ")?;
                 if let Some(c) = comment {
                     write!(f, "'{c}'")
                 } else {
@@ -14637,6 +14747,15 @@ pub struct Function {
     /// <aggregate_function>(expression) WITHIN GROUP (ORDER BY key [ASC | DESC], ...)
     /// ```
     pub within_group: Vec<OrderByExpr>,
+    /// The `KEEP (DENSE_RANK FIRST | LAST ORDER BY ...)` clause of an aggregate function.
+    ///
+    /// Example:
+    /// ```plaintext
+    /// MAX(salary) KEEP (DENSE_RANK LAST ORDER BY hire_date)
+    /// ```
+    ///
+    /// [Oracle](https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/FIRST.html)
+    pub keep: Option<Box<KeepClause>>,
     /// e.g. `x > 5` in `COUNT(x) FILTER (WHERE x > 5)`
     pub filter: Option<Box<Expr>>,
     /// Indicates how `NULL`s should be handled in the calculation.
@@ -14684,6 +14803,10 @@ impl fmt::Display for Function {
             )?;
         }
 
+        if let Some(keep) = &self.keep {
+            write!(f, " {keep}")?;
+        }
+
         if let Some(filter_cond) = &self.filter {
             write!(f, " FILTER (WHERE {filter_cond})")?;
         }
@@ -14710,6 +14833,56 @@ impl fmt::Display for Function {
         }
 
         Ok(())
+    }
+}
+
+/// The `KEEP` clause of an aggregate function, which restricts the aggregate to
+/// the rows that rank first or last by the given ordering.
+///
+/// Syntax:
+/// ```plaintext
+/// KEEP (DENSE_RANK { FIRST | LAST } ORDER BY expr [, ...])
+/// ```
+///
+/// [Oracle](https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/FIRST.html)
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct KeepClause {
+    /// Whether the rows ranked `FIRST` or `LAST` are kept.
+    pub rank: KeepRank,
+    /// The ordering used to rank the rows.
+    pub order_by: Vec<OrderByExpr>,
+}
+
+impl fmt::Display for KeepClause {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(
+            f,
+            "KEEP (DENSE_RANK {} ORDER BY {})",
+            self.rank,
+            display_comma_separated(&self.order_by)
+        )
+    }
+}
+
+/// Which rows a [KeepClause] keeps.
+#[derive(Debug, Copy, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum KeepRank {
+    /// `DENSE_RANK FIRST`
+    First,
+    /// `DENSE_RANK LAST`
+    Last,
+}
+
+impl fmt::Display for KeepRank {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(match self {
+            KeepRank::First => "FIRST",
+            KeepRank::Last => "LAST",
+        })
     }
 }
 

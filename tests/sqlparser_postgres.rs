@@ -1211,6 +1211,7 @@ fn parse_drop_and_comment_collation_ast() {
         Statement::Comment {
             object_type: CommentObject::Collation,
             object_name: ObjectName::from(vec![Ident::new("test0")]),
+            parent_name: None,
             comment: Some("US English".to_string()),
             if_exists: false,
         }
@@ -3556,6 +3557,7 @@ fn parse_create_indices_with_operator_classes() {
                         null_treatment: None,
                         over: None,
                         within_group: vec![],
+                        keep: None,
                     }),
                     options: OrderByOptions {
                         sort: None,
@@ -4078,7 +4080,8 @@ fn parse_array_subquery_expr() {
             from_first: None,
             null_treatment: None,
             over: None,
-            within_group: vec![]
+            within_group: vec![],
+            keep: None,
         }),
         expr_from_projection(only(&select.projection)),
     );
@@ -4523,6 +4526,7 @@ fn test_composite_value() {
                 filter: None,
                 over: None,
                 within_group: vec![],
+                keep: None,
             })))),
             access_chain: vec![AccessExpr::Dot(Expr::Identifier(Ident::new("n")))],
         },
@@ -4753,6 +4757,7 @@ fn parse_current_functions() {
             filter: None,
             over: None,
             within_group: vec![],
+            keep: None,
         }),
         expr_from_projection(&select.projection[0])
     );
@@ -4767,6 +4772,7 @@ fn parse_current_functions() {
             filter: None,
             over: None,
             within_group: vec![],
+            keep: None,
         }),
         expr_from_projection(&select.projection[1])
     );
@@ -4781,6 +4787,7 @@ fn parse_current_functions() {
             filter: None,
             over: None,
             within_group: vec![],
+            keep: None,
         }),
         expr_from_projection(&select.projection[2])
     );
@@ -4795,6 +4802,7 @@ fn parse_current_functions() {
             filter: None,
             over: None,
             within_group: vec![],
+            keep: None,
         }),
         expr_from_projection(&select.projection[3])
     );
@@ -11254,6 +11262,47 @@ fn parse_bitstring_literal_escaping() {
 }
 
 #[test]
+fn parse_window_frame_exclusion() {
+    let dialects = pg_and_generic();
+    for sql in [
+        "SELECT sum(1) OVER (ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE TIES)",
+        "SELECT sum(1) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE CURRENT ROW)",
+        "SELECT sum(1) OVER (ROWS CURRENT ROW EXCLUDE GROUP)",
+        "SELECT sum(1) OVER (ROWS CURRENT ROW EXCLUDE NO OTHERS)",
+    ] {
+        dialects.verified_stmt(sql);
+    }
+    dialects.one_statement_parses_to(
+        "SELECT sum(1) OVER (ROWS CURRENT ROW exclude no others)",
+        "SELECT sum(1) OVER (ROWS CURRENT ROW EXCLUDE NO OTHERS)",
+    );
+
+    for (sql, found) in [
+        ("SELECT sum(1) OVER (ROWS CURRENT ROW EXCLUDE ALL)", "ALL"),
+        (
+            "SELECT sum(1) OVER (ROWS CURRENT ROW EXCLUDE NO TIES)",
+            "NO",
+        ),
+    ] {
+        assert_eq!(
+            dialects.parse_sql_statements(sql),
+            Err(ParserError::ParserError(format!(
+                "Expected: CURRENT ROW, GROUP, TIES, or NO OTHERS, found: {found}"
+            ))),
+            "{sql}"
+        );
+    }
+
+    assert_eq!(
+        all_dialects_where(|d| !d.supports_window_frame_exclusion())
+            .parse_sql_statements("SELECT sum(1) OVER (ROWS CURRENT ROW EXCLUDE TIES)"),
+        Err(ParserError::ParserError(
+            "Expected: ), found: EXCLUDE".to_string()
+        ))
+    );
+}
+
+#[test]
 fn parse_join_using_alias() {
     let sql = "SELECT * FROM t1 JOIN t2 USING (id) AS joined_cols";
     let dialect = PostgreSqlDialect {};
@@ -11842,6 +11891,7 @@ fn parse_comment_on_foreign_table() {
         Statement::Comment {
             object_type,
             object_name,
+            parent_name: None,
             comment,
             if_exists,
         } => {
@@ -13408,6 +13458,51 @@ fn parse_alter_table_no_inherit() {
 }
 
 #[test]
+fn parse_pg_prefix_operator_before_multiplication() {
+    for sql in ["SELECT ~ 1 * 2", "SELECT |/ 25 * 4", "SELECT # 1 * 2"] {
+        let select = pg().verified_only_select(sql);
+        let Expr::UnaryOp { expr, .. } = expr_from_projection(&select.projection[0]) else {
+            panic!("Expected prefix operator expression in {sql}")
+        };
+        assert!(
+            matches!(
+                expr.as_ref(),
+                Expr::BinaryOp {
+                    op: BinaryOperator::Multiply,
+                    ..
+                }
+            ),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn parse_unary_plus_minus_before_pg_exponentiation() {
+    for (sql, unary_op, operand, exponent) in [
+        ("SELECT -1 ^ 0", UnaryOperator::Minus, "1", "0"),
+        ("SELECT +2 ^ 2", UnaryOperator::Plus, "2", "2"),
+    ] {
+        let select = pg().verified_only_select(sql);
+        let Expr::BinaryOp { left, op, right } = expr_from_projection(&select.projection[0]) else {
+            panic!("Expected exponentiation expression")
+        };
+        assert_eq!(*op, BinaryOperator::PGExp);
+        assert_eq!(
+            right.as_ref(),
+            &Expr::Value(number(exponent).with_empty_span())
+        );
+        assert_eq!(
+            left.as_ref(),
+            &Expr::UnaryOp {
+                op: unary_op,
+                expr: Box::new(Expr::Value(number(operand).with_empty_span())),
+            }
+        );
+    }
+}
+
+#[test]
 fn parse_create_function_cost() {
     let stmt = pg_and_generic()
         .verified_stmt("CREATE FUNCTION f() RETURNS INT LANGUAGE sql STABLE COST 2.5 RETURN 1");
@@ -13557,6 +13652,44 @@ fn parse_create_function_rows() {
 }
 
 #[test]
+fn parse_unary_minus_before_pg_at_time_zone() {
+    let select = pg().verified_only_select("SELECT -ts AT TIME ZONE 'UTC'");
+    let Expr::AtTimeZone { timestamp, .. } = expr_from_projection(&select.projection[0]) else {
+        panic!("Expected AT TIME ZONE expression")
+    };
+    assert_eq!(
+        timestamp.as_ref(),
+        &Expr::UnaryOp {
+            op: UnaryOperator::Minus,
+            expr: Box::new(Expr::Identifier(Ident::new("ts"))),
+        }
+    );
+}
+
+#[test]
+fn parse_generic_unary_minus_before_caret() {
+    let statements = Parser::parse_sql(&GenericDialect {}, "SELECT -1 ^ 0").unwrap();
+    let Statement::Query(query) = &statements[0] else {
+        panic!("Expected query")
+    };
+    let SetExpr::Select(select) = query.body.as_ref() else {
+        panic!("Expected select")
+    };
+    let Expr::BinaryOp { left, op, right } = expr_from_projection(&select.projection[0]) else {
+        panic!("Expected bitwise expression")
+    };
+    assert_eq!(*op, BinaryOperator::BitwiseXor);
+    assert_eq!(
+        left.as_ref(),
+        &Expr::UnaryOp {
+            op: UnaryOperator::Minus,
+            expr: Box::new(Expr::Value(number("1").with_empty_span())),
+        }
+    );
+    assert_eq!(right.as_ref(), &Expr::Value(number("0").with_empty_span()));
+}
+
+#[test]
 fn parse_create_function_support() {
     let stmt = pg_and_generic().verified_stmt(
         "CREATE FUNCTION f(INT) RETURNS INT LANGUAGE c IMMUTABLE STRICT SUPPORT public.f_support AS 'obj', 'f'",
@@ -13686,6 +13819,118 @@ fn parse_create_table_of_type() {
 fn display_create_table_of_type_propagates_write_errors() {
     let stmt = pg_and_generic().verified_stmt("CREATE TABLE c OF t");
     assert_display_propagates_write_errors(&stmt, &[" OF "]);
+}
+
+#[test]
+fn parse_comment_on_constraint() {
+    match pg_and_generic().verified_stmt("COMMENT ON CONSTRAINT p_a_check ON public.p IS 'x'") {
+        Statement::Comment {
+            object_type,
+            object_name,
+            parent_name,
+            comment,
+            if_exists,
+        } => {
+            assert_eq!(object_type, CommentObject::Constraint);
+            assert_eq!(object_name, ObjectName::from(vec![Ident::new("p_a_check")]));
+            assert_eq!(
+                parent_name,
+                Some(ObjectName::from(vec![
+                    Ident::new("public"),
+                    Ident::new("p")
+                ]))
+            );
+            assert_eq!(comment, Some("x".to_string()));
+            assert!(!if_exists);
+        }
+        _ => unreachable!(),
+    }
+    match pg_and_generic().verified_stmt("COMMENT ON CONSTRAINT d_check ON DOMAIN d IS NULL") {
+        Statement::Comment {
+            object_type,
+            parent_name,
+            comment,
+            ..
+        } => {
+            assert_eq!(object_type, CommentObject::DomainConstraint);
+            assert_eq!(parent_name, Some(ObjectName::from(vec![Ident::new("d")])));
+            assert_eq!(comment, None);
+        }
+        _ => unreachable!(),
+    }
+
+    for (sql, expected_type, expected_parent) in [
+        (
+            "COMMENT ON CONSTRAINT c ON domain IS 'x'",
+            CommentObject::Constraint,
+            vec!["domain"],
+        ),
+        (
+            "COMMENT ON CONSTRAINT c ON domain.t IS 'x'",
+            CommentObject::Constraint,
+            vec!["domain", "t"],
+        ),
+        (
+            "COMMENT ON CONSTRAINT c ON DOMAIN domain IS 'x'",
+            CommentObject::DomainConstraint,
+            vec!["domain"],
+        ),
+        (
+            "COMMENT ON CONSTRAINT c ON DOMAIN domain.d IS 'x'",
+            CommentObject::DomainConstraint,
+            vec!["domain", "d"],
+        ),
+    ] {
+        let Statement::Comment {
+            object_type,
+            parent_name,
+            ..
+        } = pg_and_generic().verified_stmt(sql)
+        else {
+            unreachable!()
+        };
+        assert_eq!(object_type, expected_type, "{sql}");
+        assert_eq!(
+            parent_name,
+            Some(ObjectName::from(
+                expected_parent
+                    .into_iter()
+                    .map(Ident::new)
+                    .collect::<Vec<_>>()
+            )),
+            "{sql}"
+        );
+    }
+
+    for (sql, expected) in [
+        ("COMMENT ON CONSTRAINT c IS 'x'", "Expected: ON, found: IS"),
+        (
+            "COMMENT ON CONSTRAINT c ON DOMAIN",
+            "Expected: identifier, found: EOF",
+        ),
+        (
+            "COMMENT ON CONSTRAINT s.c ON t IS 'x'",
+            "Expected: ON, found: .",
+        ),
+        ("COMMENT ON CONSTRAINT", "Expected: identifier, found: EOF"),
+    ] {
+        assert_eq!(
+            pg_and_generic()
+                .parse_sql_statements(sql)
+                .unwrap_err()
+                .to_string(),
+            format!("sql parser error: {expected}"),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn display_comment_on_constraint_propagates_write_errors() {
+    let stmt = pg().verified_stmt("COMMENT ON CONSTRAINT c ON p IS 'x'");
+    assert_display_propagates_write_errors(&stmt, &["CONSTRAINT", "p", "IS "]);
+    let stmt = pg().verified_stmt("COMMENT ON CONSTRAINT c ON DOMAIN d IS 'x'");
+    assert_display_propagates_write_errors(&stmt, &["DOMAIN "]);
 }
 
 #[test]
@@ -14482,6 +14727,7 @@ fn parse_current_role_system_user_current_schema() {
                 filter: None,
                 over: None,
                 within_group: vec![],
+                keep: None,
             }),
             expr_from_projection(item)
         );
@@ -14503,6 +14749,7 @@ fn parse_current_role_system_user_current_schema() {
             filter: None,
             over: None,
             within_group: vec![],
+            keep: None,
         }),
         expr_from_projection(only(&select.projection))
     );
@@ -14770,6 +15017,39 @@ fn parse_create_function_transform() {
             "{sql}"
         );
     }
+}
+
+#[test]
+fn parse_quantified_comparison_with_any_operator() {
+    let select = pg().verified_only_select("SELECT a OPERATOR(pg_catalog.=) ANY(ARRAY[1, 2])");
+    assert_eq!(
+        SelectItem::UnnamedExpr(Expr::AnyOp {
+            left: Box::new(Expr::Identifier(Ident::new("a"))),
+            compare_op: BinaryOperator::PGCustomBinaryOperator(vec![
+                "pg_catalog".into(),
+                "=".into()
+            ]),
+            right: Box::new(Expr::Array(Array {
+                elem: vec![
+                    Expr::Value(number("1").with_empty_span()),
+                    Expr::Value(number("2").with_empty_span()),
+                ],
+                named: true,
+            })),
+            is_some: false,
+        }),
+        select.projection[0]
+    );
+
+    pg().verified_stmt("SELECT a OPERATOR(pg_catalog.<) ALL(ARRAY[1, 2])");
+    pg().verified_stmt("SELECT a OPERATOR(=) SOME(SELECT b FROM t)");
+
+    assert_eq!(
+        pg().parse_sql_statements("SELECT a OPERATOR(pg_catalog.=) ANY ARRAY[1]")
+            .unwrap_err()
+            .to_string(),
+        "sql parser error: Expected: (, found: ARRAY"
+    );
 }
 
 #[test]

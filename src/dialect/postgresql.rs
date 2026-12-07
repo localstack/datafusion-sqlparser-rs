@@ -209,6 +209,7 @@ pub struct PostgreSqlDialect {}
 const PERIOD_PREC: u8 = 200;
 const DOUBLE_COLON_PREC: u8 = 140;
 const BRACKET_PREC: u8 = 130;
+const UNARY_PLUS_MINUS_PREC: u8 = 125;
 const COLLATE_PREC: u8 = 120;
 const AT_TZ_PREC: u8 = 110;
 const CARET_PREC: u8 = 100;
@@ -388,6 +389,7 @@ impl Dialect for PostgreSqlDialect {
             Precedence::UnaryNot => NOT_PREC,
             Precedence::And => AND_PREC,
             Precedence::Or => OR_PREC,
+            Precedence::UnaryPlusMinus => UNARY_PLUS_MINUS_PREC,
         }
     }
 
@@ -433,12 +435,21 @@ impl Dialect for PostgreSqlDialect {
         true
     }
 
+    /// see <https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS>
+    fn supports_window_frame_exclusion(&self) -> bool {
+        true
+    }
+
     /// see <https://www.postgresql.org/docs/13/functions-math.html>
     fn supports_factorial_operator(&self) -> bool {
         true
     }
 
     fn supports_bitwise_shift_operators(&self) -> bool {
+        true
+    }
+
+    fn supports_arbitrary_operator_in_quantified_comparison(&self) -> bool {
         true
     }
 

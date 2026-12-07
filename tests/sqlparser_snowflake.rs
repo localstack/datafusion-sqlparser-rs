@@ -25,6 +25,7 @@ use sqlparser::ast::helpers::key_value_options::{
 use sqlparser::ast::helpers::stmt_data_loading::{StageLoadSelectItem, StageLoadSelectItemKind};
 use sqlparser::ast::*;
 use sqlparser::dialect::{Dialect, GenericDialect, PostgreSqlDialect, SnowflakeDialect};
+use sqlparser::keywords::Keyword;
 use sqlparser::parser::{Parser, ParserError, ParserOptions};
 use sqlparser::tokenizer::*;
 use test_utils::*;
@@ -822,6 +823,7 @@ fn test_snowflake_create_table_cluster_by() {
                         null_treatment: None,
                         over: None,
                         within_group: vec![],
+                        keep: None,
                     }),
                 ])),
                 cluster_by
@@ -2304,7 +2306,8 @@ fn test_alter_table_clustering() {
                         from_first: None,
                         null_treatment: None,
                         over: None,
-                        within_group: vec![]
+                        within_group: vec![],
+                        keep: None,
                     })
                 ],
             );
@@ -11866,6 +11869,30 @@ fn test_quoted_stage_name_in_expression() {
 
     // A bind variable is still never a quoted identifier.
     assert!(snowflake().parse_sql_statements(r#"SELECT :"a""#).is_err());
+}
+
+#[test]
+fn upstream_keywords_remain_snowflake_identifiers() {
+    for name in ["KEEP", "OTHERS", "SIBLINGS"] {
+        let tokens = Tokenizer::new(&SnowflakeDialect {}, name)
+            .tokenize()
+            .unwrap();
+        assert!(matches!(&tokens[..], [Token::Word(word)] if word.keyword == Keyword::NoKeyword));
+        snowflake().verified_stmt(&format!("CREATE HYBRID TABLE t (a INT, INDEX {name} (a))"));
+        let statements = snowflake()
+            .parse_sql_statements(&format!(
+                "CREATE PROCEDURE p() RETURNS INT LANGUAGE SQL AS $$BEGIN {name}(); END$$"
+            ))
+            .unwrap();
+        let [Statement::CreateProcedure {
+            body: CreateProcedureBody::As(ConditionalStatements::BeginEnd(body)),
+            ..
+        }] = &statements[..]
+        else {
+            panic!("expected SQL procedure")
+        };
+        assert!(matches!(&body.statements[..], [Statement::BareCall(call)] if call.name.to_string() == name));
+    }
 }
 
 #[test]
