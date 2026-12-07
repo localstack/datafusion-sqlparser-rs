@@ -455,6 +455,7 @@ pub struct Parser<'a> {
     /// commas) and/or format of parse (e.g. unescaping).
     options: ParserOptions,
     pub(crate) preserve_copy_load_option_groups: bool,
+    in_copy: bool,
     pub(crate) table_copy_list_grammar: TableCopyListGrammar,
     pub(crate) quoted_body_source: Option<Arc<str>>,
     /// Ensures the stack does not overflow by limiting recursion depth.
@@ -547,6 +548,7 @@ impl<'a> Parser<'a> {
             match_recognize_semantics: None,
             options: ParserOptions::new().with_trailing_commas(dialect.supports_trailing_commas()),
             preserve_copy_load_option_groups: false,
+            in_copy: false,
             table_copy_list_grammar: TableCopyListGrammar::Ordinary,
             quoted_body_source: None,
             failed_prefix_positions: BTreeMap::new(),
@@ -17213,8 +17215,22 @@ impl<'a> Parser<'a> {
         }
     }
 
+    pub(crate) fn with_copy_context(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<Statement, ParserError>,
+    ) -> Result<Statement, ParserError> {
+        let previous = core::mem::replace(&mut self.in_copy, true);
+        let result = parse(self);
+        self.in_copy = previous;
+        result
+    }
+
     /// Parse a copy statement
     pub fn parse_copy(&mut self) -> Result<Statement, ParserError> {
+        self.with_copy_context(Self::parse_copy_body)
+    }
+
+    fn parse_copy_body(&mut self) -> Result<Statement, ParserError> {
         let source;
         if self.consume_token(&Token::LParen) {
             source = CopySource::Query(self.parse_query()?);
@@ -22728,10 +22744,14 @@ impl<'a> Parser<'a> {
         {
             self.parse_semantic_view_table_factor()
         } else if self.dialect.supports_stages()
-            && matches!(
+            && (matches!(
                 self.peek_token_ref().token,
                 Token::AtSign | Token::SnowflakeStageUrlPrefix
-            )
+            ) || (!self.in_copy
+                && matches!(
+                    self.peek_token_ref().token,
+                    Token::DollarQuotedString(DollarQuotedString { tag: None, .. })
+                )))
         {
             // Stage reference: @mystage or @namespace.stage (e.g. Snowflake)
             self.parse_snowflake_stage_table_factor()
@@ -23072,8 +23092,15 @@ impl<'a> Parser<'a> {
     ///
     /// See: <https://docs.snowflake.com/en/user-guide/querying-stage>
     fn parse_snowflake_stage_table_factor(&mut self) -> Result<TableFactor, ParserError> {
-        // Parse the stage name starting with @
-        let name = crate::dialect::parse_snowflake_stage_name(self)?;
+        let name = match self.next_token() {
+            TokenWithSpan { token: Token::DollarQuotedString(literal), span } => {
+                ObjectName::from(vec![Ident::with_quote_and_span('\'', span, literal.value)])
+            }
+            _ => {
+                self.prev_token();
+                crate::dialect::parse_snowflake_stage_name(self)?
+            }
+        };
 
         // Parse optional stage options like (file_format => 'myformat', pattern => '...')
         let args = if self.consume_token(&Token::LParen) {
