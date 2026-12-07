@@ -2505,6 +2505,10 @@ impl Dialect for SnowflakeDialect {
                 .any(|p| matches!(p, ObjectNamePart::Function(_)))
     }
 
+    fn is_relation_identifier_generating_function_name(&self, ident: &Ident) -> bool {
+        ident.quote_style.is_none() && ident.value.eq_ignore_ascii_case("REFERENCE")
+    }
+
     // For example: `SELECT IDENTIFIER('alias1').* FROM tbl AS alias1`
     fn supports_select_expr_star(&self) -> bool {
         true

@@ -2205,6 +2205,11 @@ pub trait Dialect: Debug + Any {
         false
     }
 
+    /// Returns true for an identifier generator restricted to relation operands.
+    fn is_relation_identifier_generating_function_name(&self, _ident: &Ident) -> bool {
+        false
+    }
+
     /// Returns true if the dialect supports the `x NOTNULL`
     /// operator expression.
     fn supports_notnull_operator(&self) -> bool {
