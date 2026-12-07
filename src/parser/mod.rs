@@ -24117,6 +24117,7 @@ impl<'a> Parser<'a> {
             null_treatment: None,
             over: None,
             within_group: vec![],
+            keep: None,
         })))
     }
 
@@ -26750,6 +26751,7 @@ impl<'a> Parser<'a> {
                 null_treatment: None,
                 over: None,
                 within_group: vec![],
+                keep: None,
             },
         ))))
     }
