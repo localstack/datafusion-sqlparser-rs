@@ -5540,6 +5540,10 @@ pub fn parse_snowflake_stage_name(parser: &mut Parser) -> Result<ObjectName, Par
 /// Parses a `COPY INTO` statement. Snowflake has two variants, `COPY INTO <table>`
 /// and `COPY INTO <location>` which have different syntax.
 pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
+    parser.with_copy_context(parse_copy_into_body)
+}
+
+fn parse_copy_into_body(parser: &mut Parser) -> Result<Statement, ParserError> {
     let kind = match &parser.peek_token_ref().token {
         // Indicates an internal stage
         Token::AtSign | Token::SnowflakeStageUrlPrefix => CopyIntoSnowflakeKind::Location,
@@ -5835,6 +5839,10 @@ pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
 /// boolean-vs-string distinction (`TRUE` vs `'TRUE'`) so the transform layer can
 /// reject a mistyped `DETAILED_OUTPUT` value.
 pub fn parse_copy_files_into(parser: &mut Parser) -> Result<Statement, ParserError> {
+    parser.with_copy_context(parse_copy_files_into_body)
+}
+
+fn parse_copy_files_into_body(parser: &mut Parser) -> Result<Statement, ParserError> {
     let into = parse_at_stage_name(parser)?;
     parser.expect_keyword_is(Keyword::FROM)?;
     let (from_stage, from_query) = if parser.consume_token(&Token::LParen) {
