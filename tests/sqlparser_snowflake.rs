@@ -12022,3 +12022,77 @@ fn revoke_openflow_requires_target_name() {
         );
     }
 }
+
+#[test]
+fn copy_query_keeps_dollar_quoted_stage_location_out_of_table_factors() {
+    for sql in [
+        "COPY INTO @dst FROM (SELECT $1 FROM $$@src/$$)",
+        "COPY FILES INTO @dst FROM (SELECT $1 FROM $$@src/$$)",
+        "COPY (SELECT $1 FROM $$@src/$$) TO STDOUT",
+        "COPY INTO @dst FROM (WITH cte AS (SELECT $1 FROM $$@src/$$) SELECT * FROM cte)",
+    ] {
+        assert_eq!(
+            snowflake().parse_sql_statements(sql),
+            Err(ParserError::ParserError(
+                "Expected: identifier, found: $$@src/$$".to_string()
+            )),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn copy_query_preserves_existing_operands_and_does_not_affect_following_select() {
+    let mut statements = snowflake()
+        .parse_sql_statements(
+            "COPY INTO @dst FROM (SELECT $1 FROM '@src/'); \
+             COPY FILES INTO @dst FROM (SELECT $$@src/hello.csv$$); \
+             SELECT $1 FROM $$@src/$$",
+        )
+        .unwrap()
+        .into_iter()
+        .map(|statement| statement.to_string());
+    assert_eq!(
+        statements.next().as_deref(),
+        Some("COPY INTO @dst FROM (SELECT $1 FROM '@src/')")
+    );
+    assert_eq!(
+        statements.next().as_deref(),
+        Some("COPY FILES INTO @dst FROM (SELECT $$@src/hello.csv$$)")
+    );
+    assert_eq!(statements.next().as_deref(), Some("SELECT $1 FROM '@src/'"));
+    assert_eq!(statements.next(), None);
+}
+
+fn assert_copy_rejects_dollar_quoted_stage_table_factor(sql: &str, error: &str) {
+    snowflake().verified_stmt(&sql.replace("$$@src/$$", "'@src/'"));
+    assert_eq!(
+        snowflake().parse_sql_statements(sql),
+        Err(ParserError::ParserError(error.to_string())),
+        "{sql}"
+    );
+}
+
+#[test]
+fn copy_scalar_subquery_in_load_projection() {
+    assert_copy_rejects_dollar_quoted_stage_table_factor(
+        "COPY INTO dst FROM (SELECT (SELECT $1 FROM $$@src/$$) FROM @input)",
+        "Expected: identifier, found: $$@src/$$",
+    );
+}
+
+#[test]
+fn copy_scalar_subquery_in_load_stage_argument() {
+    assert_copy_rejects_dollar_quoted_stage_table_factor(
+        "COPY INTO dst FROM (SELECT $1 FROM @input (PATTERN => (SELECT $1 FROM $$@src/$$)))",
+        "Expected: ), found: =>",
+    );
+}
+
+#[test]
+fn copy_scalar_subquery_in_unload_partition() {
+    assert_copy_rejects_dollar_quoted_stage_table_factor(
+        "COPY INTO @dst FROM (SELECT 1) PARTITION BY (SELECT $1 FROM $$@src/$$)",
+        "Expected: identifier, found: $$@src/$$",
+    );
+}
