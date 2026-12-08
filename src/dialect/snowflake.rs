@@ -428,6 +428,28 @@ impl SnowflakeDialect {
         }
 
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::DATABASE]) {
+            if let Ok(Some((name, if_exists))) = parser.maybe_parse(|p| {
+                let if_exists = p.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
+                let name = p.parse_object_name(false)?;
+                p.expect_keyword(Keyword::UPDATE)?;
+                if !parse_bare_word(p, "LINKED_CATALOG") {
+                    return p.expected_ref("LINKED_CATALOG", p.peek_token_ref());
+                }
+                p.expect_keyword(Keyword::SET)?;
+                if !parse_bare_word(p, "ALLOWED_WRITE_OPERATIONS") {
+                    return p.expected_ref("ALLOWED_WRITE_OPERATIONS", p.peek_token_ref());
+                }
+                Ok((name, if_exists))
+            }) {
+                return Some((|| {
+                    parser.expect_token(&Token::Eq)?;
+                    Ok(Statement::AlterCatalogLinkedWriteMode {
+                        name,
+                        if_exists,
+                        value: parser.parse_expr()?,
+                    })
+                })());
+            }
             // ALTER DATABASE <name> { SET TAG | UNSET TAG }
             return Some(parse_alter_object_set_tags(parser, ObjectType::Database));
         }
