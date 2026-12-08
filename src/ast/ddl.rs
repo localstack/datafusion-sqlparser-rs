@@ -5466,6 +5466,8 @@ pub struct CreateTable {
     pub table_format: Option<String>,
     /// Snowflake external table `AWS_SNS_TOPIC = '<arn>'` clause.
     pub aws_sns_topic: Option<String>,
+    /// Notification integration for Snowflake external tables.
+    pub external_table_integration: Option<String>,
 }
 
 impl CreateTable {
@@ -5481,7 +5483,8 @@ impl CreateTable {
                 || self.refresh_on_create.is_some()
                 || self.partition_type.is_some()
                 || self.table_format.is_some()
-                || self.aws_sns_topic.is_some())
+                || self.aws_sns_topic.is_some()
+                || self.external_table_integration.is_some())
     }
 }
 
@@ -5709,6 +5712,9 @@ impl fmt::Display for CreateTable {
             }
             if let Some(aws_sns_topic) = &self.aws_sns_topic {
                 write!(f, " AWS_SNS_TOPIC='{aws_sns_topic}'")?;
+            }
+            if let Some(integration) = &self.external_table_integration {
+                write!(f, " INTEGRATION='{}'", escape_single_quote_string(integration))?;
             }
         }
 
