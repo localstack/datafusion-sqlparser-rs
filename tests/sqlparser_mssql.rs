@@ -2057,6 +2057,7 @@ fn parse_create_table_with_valid_options() {
                 partition_type: None,
                 table_format: None,
                 aws_sns_topic: None,
+                external_table_integration: None,
             })
         );
     }
@@ -2267,6 +2268,7 @@ fn parse_create_table_with_identity_column() {
                 partition_type: None,
                 table_format: None,
                 aws_sns_topic: None,
+                external_table_integration: None,
             }),
         );
     }
