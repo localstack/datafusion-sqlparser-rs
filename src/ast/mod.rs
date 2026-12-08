@@ -14048,6 +14048,8 @@ pub enum GrantObjects {
     DynamicTables(Vec<ObjectName>),
     /// Grant privileges on a named DCM project.
     DcmProject(ObjectName),
+    /// Grant privileges on a named Openflow connector.
+    OpenflowConnector(ObjectName),
     /// Grant privileges on a named Openflow deployment.
     OpenflowDeployment(ObjectName),
     /// Grant privileges on a named Openflow runtime.
@@ -14151,6 +14153,7 @@ impl fmt::Display for GrantObjects {
                 write!(f, "DYNAMIC TABLE {}", display_comma_separated(tables))
             }
             GrantObjects::DcmProject(name) => write!(f, "DCM PROJECT {name}"),
+            GrantObjects::OpenflowConnector(name) => write!(f, "OPENFLOW CONNECTOR {name}"),
             GrantObjects::OpenflowDeployment(name) => write!(f, "OPENFLOW DEPLOYMENT {name}"),
             GrantObjects::OpenflowRuntime(name) => write!(f, "OPENFLOW RUNTIME {name}"),
             GrantObjects::Views(views) => {
