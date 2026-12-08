@@ -12153,3 +12153,71 @@ fn ordinary_reference_names_keep_their_parenthesized_clauses() {
         snowflake().verified_stmt(sql);
     }
 }
+
+#[test]
+fn grant_openflow_bulk_ownership_targets() {
+    for (selector, plural, object_type) in [
+        ("FUTURE", "OPENFLOW CONNECTORS", "OPENFLOW CONNECTOR"),
+        ("ALL", "OPENFLOW DEPLOYMENTS", "OPENFLOW DEPLOYMENT"),
+        ("FUTURE", "OPENFLOW DEPLOYMENTS", "OPENFLOW DEPLOYMENT"),
+    ] {
+        for (container_type, container, parts, role) in [
+            ("DATABASE", "db", vec![Ident::new("db")], "r"),
+            (
+                "SCHEMA",
+                r#"db."Public.Schema""#,
+                vec![Ident::new("db"), Ident::with_quote('"', "Public.Schema")],
+                r#""IDENTIFIER""#,
+            ),
+        ] {
+            let sql = format!(
+                "GRANT OWNERSHIP ON {selector} {plural} IN {container_type} {container} TO ROLE {role}"
+            );
+            let statement = snowflake().verified_stmt(&sql);
+            let Statement::Grant(grant) = statement else {
+                panic!("expected GRANT, got {statement:?}");
+            };
+            assert_eq!(
+                grant.objects,
+                Some(GrantObjects::AllOrFutureKind {
+                    is_future: selector == "FUTURE",
+                    plural: plural.to_string(),
+                    object_type: object_type.to_string(),
+                    container_type: container_type.to_string(),
+                    containers: vec![ObjectName::from(parts)],
+                }),
+                "{sql}"
+            );
+        }
+    }
+}
+
+#[test]
+fn grant_openflow_bulk_ownership_preserves_legacy_parser_errors() {
+    for target_and_recipient in [
+        "ALL OPENFLOW CONNECTORS IN SCHEMA db.sch TO ROLE r",
+        "FUTURE OPENFLOW CONNECTORS IN SCHEMA db.sch TO ROLE r COPY CURRENT GRANTS",
+        "ALL OPENFLOW DEPLOYMENTS IN SCHEMA db.sch TO ROLE r REVOKE CURRENT GRANTS",
+        "FUTURE OPENFLOW DEPLOYMENTS IN DATABASE db TO DATABASE ROLE db.r",
+        "FUTURE OPENFLOW CONNECTORS IN SCHEMA ;",
+        "ALL OPENFLOW DEPLOYMENTS IN DATABASE ;",
+        "FUTURE OPENFLOW DEPLOYMENTS IN SCHEMA db.;",
+        "FUTURE OPENFLOW DEPLOYMENTS IN SCHEMA db.sch, ;",
+        "FUTURE OPENFLOW DEPLOYMENTS IN SCHEMA db.sch, db.other TO ROLE r",
+        "FUTURE OPENFLOW DEPLOYMENTS IN DATABASE db TO ROLE ;",
+        "FUTURE OPENFLOW CONNECTORS IN SCHEMA db.sch TO ROLE IDENTIFIER;",
+        "FUTURE OPENFLOW CONNECTORS IN SCHEMA db.sch TO ROLE identifier",
+        "FUTURE OPENFLOW CONNECTORS IN SCHEMA db.sch TO ROLE IDENTIFIER('r')",
+        "FUTURE OPENFLOW CONNECTORS IN SCHEMA db.sch TO ROLE db.r",
+        "FUTURE OPENFLOW CONNECTORS IN SCHEMA db.sch TO ROLE r, s",
+    ] {
+        let sql = format!("GRANT OWNERSHIP ON {target_and_recipient}");
+        assert_eq!(
+            snowflake().parse_sql_statements(&sql),
+            Err(ParserError::ParserError(
+                "Expected: TO, found: OPENFLOW".to_string()
+            )),
+            "{sql}"
+        );
+    }
+}
