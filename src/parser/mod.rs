@@ -24368,7 +24368,18 @@ impl<'a> Parser<'a> {
             } else {
                 let (privileges, caller) = self.parse_grant_privileges()?;
                 let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::TO]);
-                let objects = self.parse_grant_or_revoke_target(caller)?;
+                let bulk_ownership = if !caller
+                    && self.dialect.supports_named_openflow_grants()
+                    && matches!(&privileges, Privileges::Actions(actions) if matches!(actions.as_slice(), [Action::Ownership]))
+                {
+                    self.parse_openflow_bulk_ownership_target()?
+                } else {
+                    None
+                };
+                let objects = match bulk_ownership {
+                    Some(target) => Some(target),
+                    None => self.parse_grant_or_revoke_target(caller)?,
+                };
                 (privileges, caller, on_account, objects)
             };
 
@@ -24420,6 +24431,54 @@ impl<'a> Parser<'a> {
             granted_by,
             current_grants,
         })
+    }
+
+    fn parse_openflow_bulk_ownership_target(&mut self) -> Result<Option<GrantObjects>, ParserError> {
+        if !self.peek_keyword(Keyword::ON)
+            || !self
+                .peek_nth_word(2)
+                .is_some_and(|word| word.eq_ignore_ascii_case("OPENFLOW"))
+        {
+            return Ok(None);
+        }
+        let is_future = self.peek_nth_keyword(1, Keyword::FUTURE);
+        if !is_future && !self.peek_nth_keyword(1, Keyword::ALL) {
+            return Ok(None);
+        }
+        let kind = match self.peek_nth_word(3) {
+            Some(word) if word.eq_ignore_ascii_case("DEPLOYMENTS") => {
+                ("OPENFLOW DEPLOYMENTS", "OPENFLOW DEPLOYMENT")
+            }
+            Some(word) if is_future && word.eq_ignore_ascii_case("CONNECTORS") => {
+                ("OPENFLOW CONNECTORS", "OPENFLOW CONNECTOR")
+            }
+            _ => return Ok(None),
+        };
+        let start = self.index;
+        let target = self
+            .maybe_parse(|parser| {
+                parser.advance_token();
+                parser.parse_bulk_grant_kind(is_future, kind.0, 2, kind.1)
+            })?
+            .flatten();
+        if matches!(&target, Some(GrantObjects::AllOrFutureKind { containers, .. }) if containers.len() == 1)
+        {
+            let target_end = self.index;
+            let role_only = self.maybe_parse(|parser| {
+                parser.expect_keyword_is(Keyword::TO)?;
+                parser.expect_keyword_is(Keyword::ROLE)?;
+                let name = parser.parse_grantee_name()?;
+                Ok(matches!(&name, GranteeName::ObjectName(ObjectName(parts))
+                    if matches!(parts.as_slice(), [ObjectNamePart::Identifier(_)]))
+                    && matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon))
+            })?;
+            if role_only == Some(true) {
+                self.index = target_end;
+                return Ok(target);
+            }
+        }
+        self.index = start;
+        Ok(None)
     }
 
     fn parse_role_grant_timing(&mut self) -> Result<Option<RoleGrantTiming>, ParserError> {
@@ -25172,7 +25231,16 @@ impl<'a> Parser<'a> {
             Some(k) => *k,
             None => return Ok(None),
         };
-        let plural_len = kind.1.len();
+        self.parse_bulk_grant_kind(is_future, kind.0, kind.1.len(), kind.2)
+    }
+
+    fn parse_bulk_grant_kind(
+        &mut self,
+        is_future: bool,
+        plural: &str,
+        plural_len: usize,
+        object_type: &str,
+    ) -> Result<Option<GrantObjects>, ParserError> {
         let in_pos = plural_len + 1;
         if !self.peek_nth_keyword(in_pos, Keyword::IN) {
             return Ok(None);
@@ -25194,8 +25262,8 @@ impl<'a> Parser<'a> {
         let containers = self.parse_comma_separated(|p| p.parse_object_name(false))?;
         Ok(Some(GrantObjects::AllOrFutureKind {
             is_future,
-            plural: kind.0.to_string(),
-            object_type: kind.2.to_string(),
+            plural: plural.to_string(),
+            object_type: object_type.to_string(),
             container_type: container_type.to_string(),
             containers,
         }))
