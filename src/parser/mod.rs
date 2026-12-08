@@ -23768,7 +23768,9 @@ impl<'a> Parser<'a> {
                     Some(AfterMatchSkip::ToNextRow)
                 } else if self.parse_keywords(&[Keyword::TO, Keyword::FIRST]) {
                     Some(AfterMatchSkip::ToFirst(self.parse_identifier()?))
-                } else if self.parse_keywords(&[Keyword::TO, Keyword::LAST]) {
+                } else if self.parse_keywords(&[Keyword::TO, Keyword::LAST])
+                    || self.parse_keyword(Keyword::TO)
+                {
                     Some(AfterMatchSkip::ToLast(self.parse_identifier()?))
                 } else {
                     let found = self.next_token();
