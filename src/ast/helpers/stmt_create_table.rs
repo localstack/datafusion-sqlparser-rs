@@ -260,6 +260,8 @@ pub struct CreateTableBuilder {
     pub table_format: Option<String>,
     /// Snowflake external table `AWS_SNS_TOPIC` clause.
     pub aws_sns_topic: Option<String>,
+    /// Notification integration for Snowflake external tables.
+    pub external_table_integration: Option<String>,
 }
 
 impl CreateTableBuilder {
@@ -362,6 +364,7 @@ impl CreateTableBuilder {
             partition_type: None,
             table_format: None,
             aws_sns_topic: None,
+            external_table_integration: None,
         }
     }
     /// Set `OR REPLACE` for the CREATE TABLE statement.
@@ -909,6 +912,7 @@ impl CreateTableBuilder {
             partition_type: self.partition_type,
             table_format: self.table_format,
             aws_sns_topic: self.aws_sns_topic,
+            external_table_integration: self.external_table_integration,
         }
     }
 }
@@ -1030,6 +1034,7 @@ impl From<CreateTable> for CreateTableBuilder {
             partition_type: table.partition_type,
             table_format: table.table_format,
             aws_sns_topic: table.aws_sns_topic,
+            external_table_integration: table.external_table_integration,
         }
     }
 }

@@ -7866,6 +7866,7 @@ fn parse_trigger_related_functions() {
             partition_type: None,
             table_format: None,
             aws_sns_topic: None,
+            external_table_integration: None,
         }
     );
 
