@@ -3660,6 +3660,9 @@ fn parse_create_external_table(
         } else if parser.parse_keyword(Keyword::AWS_SNS_TOPIC) {
             let _ = parser.consume_token(&Token::Eq);
             builder = builder.aws_sns_topic(Some(parser.parse_literal_string()?));
+        } else if parser.parse_keyword(Keyword::INTEGRATION) {
+            parser.expect_token(&Token::Eq)?;
+            builder.external_table_integration = Some(parser.parse_literal_string()?);
         } else if parser.parse_keywords(&[Keyword::COPY, Keyword::GRANTS]) {
             builder = builder.copy_grants(true);
         } else if parser.parse_keyword(Keyword::COMMENT) {

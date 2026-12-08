@@ -831,6 +831,7 @@ fn test_duckdb_union_datatype() {
             partition_type: None,
             table_format: None,
             aws_sns_topic: None,
+            external_table_integration: None,
         }),
         stmt
     );
