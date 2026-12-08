@@ -4512,6 +4512,15 @@ pub enum Statement {
     /// ```
     /// See [BigQuery](https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language#alter_schema_collate_statement)
     AlterSchema(AlterSchema),
+    /// Snowflake `ALTER DATABASE … UPDATE LINKED_CATALOG SET ALLOWED_WRITE_OPERATIONS`.
+    AlterCatalogLinkedWriteMode {
+        /// Database to alter.
+        name: ObjectName,
+        /// Skip a missing database.
+        if_exists: bool,
+        /// New write mode.
+        value: Expr,
+    },
     /// ```sql
     /// ALTER INDEX
     /// ```
@@ -12639,6 +12648,13 @@ impl fmt::Display for Statement {
                 write!(f, "{name}")
             }
             Statement::AlterSchema(s) => write!(f, "{s}"),
+            Statement::AlterCatalogLinkedWriteMode { name, if_exists, value } => {
+                write!(f, "ALTER DATABASE ")?;
+                if *if_exists {
+                    write!(f, "IF EXISTS ")?;
+                }
+                write!(f, "{name} UPDATE LINKED_CATALOG SET ALLOWED_WRITE_OPERATIONS = {value}")
+            }
             Statement::Vacuum(s) => write!(f, "{s}"),
             Statement::AlterUser(s) => write!(f, "{s}"),
             Statement::Reset(s) => write!(f, "{s}"),

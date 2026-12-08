@@ -582,6 +582,9 @@ impl Spanned for Statement {
             | Statement::AlterOrganizationUser(..)
             | Statement::DropOrganizationUser { .. } => Span::empty(),
             Statement::AlterSchema(s) => s.span(),
+            Statement::AlterCatalogLinkedWriteMode { name, value, .. } => {
+                name.span().union(&value.span())
+            }
             Statement::CreateAggregate(create_aggregate) => create_aggregate.span(),
             Statement::Vacuum(..) => Span::empty(),
             Statement::AlterUser(..) => Span::empty(),
