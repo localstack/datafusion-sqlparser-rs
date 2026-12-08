@@ -8314,7 +8314,11 @@ impl<'a> Parser<'a> {
                 ensure_not_set(&body.function_body, "BEGIN ATOMIC")?;
                 body.function_body = Some(CreateFunctionBody::BeginAtomic(statements));
             } else if dialect_of!(self is SnowflakeDialect | GenericDialect)
-                && self.peek_snowflake_function_property()
+                && self.peek_snowflake_function_property(
+                    dialect_of!(self is SnowflakeDialect)
+                        && body.function_body.is_none()
+                        && body.language.as_ref().is_some_and(|language| language.value.eq_ignore_ascii_case("PYTHON")),
+                )
             {
                 options.push(self.parse_snowflake_function_property()?);
             } else {
@@ -8372,10 +8376,10 @@ impl<'a> Parser<'a> {
     /// (`RUNTIME_VERSION`, `HANDLER`, `IMPORTS`, `PACKAGES`,
     /// `EXTERNAL_ACCESS_INTEGRATIONS`, `SECRETS`). None of these are reserved
     /// keywords, so they are recognised by their bare-word spelling.
-    fn peek_snowflake_function_property(&self) -> bool {
+    fn peek_snowflake_function_property(&self, python_header: bool) -> bool {
         matches!(&self.peek_token_ref().token, Token::Word(w)
         if w.quote_style.is_none()
-            && matches!(
+            && (matches!(
                 w.value.to_ascii_uppercase().as_str(),
                 "RUNTIME_VERSION"
                     | "HANDLER"
@@ -8385,7 +8389,7 @@ impl<'a> Parser<'a> {
                     | "EXTERNAL_ACCESS_INTEGRATIONS"
                     | "SECRETS"
                     | "COMMENT"
-            ))
+            ) || (python_header && w.value.eq_ignore_ascii_case("RESOURCE_CONSTRAINT"))))
     }
 
     /// Parse a Snowflake Python-UDF property clause `key = value` or
