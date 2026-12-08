@@ -24687,6 +24687,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
         let target: fn(ObjectName) -> GrantObjects = match self.peek_nth_word(2) {
+            Some(word) if word.eq_ignore_ascii_case("CONNECTOR") => GrantObjects::OpenflowConnector,
             Some(word) if word.eq_ignore_ascii_case("DEPLOYMENT") => {
                 GrantObjects::OpenflowDeployment
             }
