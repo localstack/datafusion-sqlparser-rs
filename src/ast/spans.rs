@@ -976,6 +976,7 @@ impl Spanned for CreateTable {
             partition_type: _,
             table_format: _,
             aws_sns_topic: _,
+            external_table_integration: _,
         } = self;
 
         union_spans(
