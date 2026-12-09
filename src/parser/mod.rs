@@ -23324,7 +23324,7 @@ impl<'a> Parser<'a> {
     ) -> Result<TableFactor, ParserError> {
         self.expect_token(&Token::LParen)?;
         self.expect_keyword_is(Keyword::USING)?;
-        let using = self.parse_identifier()?;
+        let using = self.parse_resample_column()?;
         self.expect_keywords(&[Keyword::INCREMENT, Keyword::BY])?;
         let mut increment_token_offset = 0;
         while self.peek_nth_token(increment_token_offset).token == Token::LParen {
@@ -23337,7 +23337,7 @@ impl<'a> Parser<'a> {
         let increment = self.parse_expr()?;
 
         let partition_by = if self.parse_keywords(&[Keyword::PARTITION, Keyword::BY]) {
-            self.parse_comma_separated(Parser::parse_identifier)?
+            self.parse_comma_separated(Parser::parse_resample_column)?
         } else {
             Vec::new()
         };
@@ -23357,6 +23357,14 @@ impl<'a> Parser<'a> {
             metadata_columns,
             alias,
         })))
+    }
+
+    fn parse_resample_column(&mut self) -> Result<Vec<Ident>, ParserError> {
+        let mut parts = vec![self.parse_identifier()?];
+        while self.consume_token(&Token::Period) {
+            parts.push(self.parse_identifier()?);
+        }
+        Ok(parts)
     }
 
     fn parse_resample_metadata_column(&mut self) -> Result<ResampleMetadataColumn, ParserError> {

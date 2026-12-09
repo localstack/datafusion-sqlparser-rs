@@ -11234,6 +11234,7 @@ fn parse_snowflake_resample_table_factor() {
     for sql in [
         "SELECT * FROM measurements RESAMPLE(USING observed_at INCREMENT BY INTERVAL '5 minutes')",
         "SELECT * FROM measurements RESAMPLE(USING sequence INCREMENT BY 10 PARTITION BY site, sensor)",
+        "SELECT * FROM measurements AS src RESAMPLE(USING src.sequence INCREMENT BY 10 PARTITION BY site, src.sensor)",
         "SELECT * FROM (SELECT observed_at, value FROM measurements) source RESAMPLE(USING observed_at INCREMENT BY 0.5 PARTITION BY value METADATA_COLUMNS BUCKET_START()) sampled",
     ] {
         snowflake().verified_stmt(sql);

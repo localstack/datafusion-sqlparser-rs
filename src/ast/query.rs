@@ -1847,11 +1847,11 @@ pub struct Resample {
     /// The input table to resample.
     pub table: Box<TableFactor>,
     /// The column defining the sampling axis.
-    pub using: Ident,
+    pub using: Vec<Ident>,
     /// The interval or numeric increment between generated rows.
     pub increment: Expr,
     /// Columns that define independent partitions.
-    pub partition_by: Vec<Ident>,
+    pub partition_by: Vec<Vec<Ident>>,
     /// Metadata columns emitted by the operation.
     pub metadata_columns: Vec<ResampleMetadataColumn>,
     /// Optional alias for the resulting table.
@@ -2672,9 +2672,11 @@ impl fmt::Display for TableFactor {
                     metadata_columns,
                     alias,
                 } = resample.as_ref();
+                let using = display_separated(using, ".");
                 write!(f, "{table} RESAMPLE(USING {using} INCREMENT BY {increment}")?;
-                if !partition_by.is_empty() {
-                    write!(f, " PARTITION BY {}", display_comma_separated(partition_by))?;
+                for (index, partition) in partition_by.iter().enumerate() {
+                    let separator = if index == 0 { " PARTITION BY " } else { ", " };
+                    write!(f, "{separator}{}", display_separated(partition, "."))?;
                 }
                 if !metadata_columns.is_empty() {
                     write!(

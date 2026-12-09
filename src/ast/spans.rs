@@ -2743,9 +2743,9 @@ impl Spanned for TableFactor {
             ),
             TableFactor::Resample(resample) => union_spans(
                 core::iter::once(resample.table.span())
-                    .chain(core::iter::once(resample.using.span))
+                    .chain(resample.using.iter().map(|i| i.span))
                     .chain(core::iter::once(resample.increment.span()))
-                    .chain(resample.partition_by.iter().map(|i| i.span))
+                    .chain(resample.partition_by.iter().flatten().map(|i| i.span))
                     .chain(
                         resample
                             .metadata_columns
