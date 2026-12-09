@@ -1419,6 +1419,13 @@ pub enum Expr {
     TypedString(TypedString),
     /// Scalar function call e.g. `LEFT(foo, 5)`
     Function(Function),
+    /// An explicit `RUNNING` prefix on an operand in `MATCH_RECOGNIZE DEFINE`.
+    MatchRecognizeRunning {
+        /// The expression modified by `RUNNING`.
+        operand: Box<Expr>,
+        /// The operand's first token, retained for diagnostics after rewrites.
+        operand_token: AttachedToken,
+    },
     /// `CASE [<operand>] WHEN <condition> THEN <result> ... [ELSE <result>] END`
     ///
     /// Note we only recognize a complete single expression as `<condition>`,
@@ -2253,6 +2260,7 @@ impl fmt::Display for Expr {
             Expr::Prefixed { prefix, value } => write!(f, "{prefix} {value}"),
             Expr::TypedString(ts) => ts.fmt(f),
             Expr::Function(fun) => fun.fmt(f),
+            Expr::MatchRecognizeRunning { operand, .. } => write!(f, "RUNNING {operand}"),
             Expr::Case {
                 case_token: _,
                 end_token: _,
