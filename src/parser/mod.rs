@@ -75,6 +75,7 @@ macro_rules! parser_err {
 
 mod alter;
 mod merge;
+mod semantic_view;
 
 /// Implementation of [`RecursionCounter`].
 ///
@@ -23617,96 +23618,6 @@ impl<'a> Parser<'a> {
             }
         }
         Ok(XmlPassingClause { arguments })
-    }
-
-    /// Parse a [TableFactor::SemanticView]
-    fn parse_semantic_view_table_factor(&mut self) -> Result<TableFactor, ParserError> {
-        self.expect_keyword(Keyword::SEMANTIC_VIEW)?;
-        self.expect_token(&Token::LParen)?;
-
-        let name = self.parse_object_name(true)?;
-
-        // Parse DIMENSIONS, METRICS, FACTS and WHERE clauses in flexible order.
-        // Written clause order is preserved (Snowflake's output column order
-        // follows it), so the clauses are kept in a single ordered vector. Each
-        // of DIMENSIONS / METRICS / FACTS may still appear at most once.
-        let mut clauses: Vec<SemanticViewQueryClause> = Vec::new();
-        let mut where_clause = None;
-        let seen = |clauses: &[SemanticViewQueryClause], want: &SemanticViewQueryClause| {
-            clauses
-                .iter()
-                .any(|c| core::mem::discriminant(c) == core::mem::discriminant(want))
-        };
-
-        while self.peek_token_ref().token != Token::RParen {
-            if self.parse_keyword(Keyword::DIMENSIONS) {
-                let items = self.parse_comma_separated(Parser::parse_semantic_view_element)?;
-                let clause = SemanticViewQueryClause::Dimensions(items);
-                if seen(&clauses, &clause) {
-                    return Err(ParserError::ParserError(
-                        "DIMENSIONS clause can only be specified once".to_string(),
-                    ));
-                }
-                clauses.push(clause);
-            } else if self.parse_keyword(Keyword::METRICS) {
-                let items = self.parse_comma_separated(Parser::parse_semantic_view_element)?;
-                let clause = SemanticViewQueryClause::Metrics(items);
-                if seen(&clauses, &clause) {
-                    return Err(ParserError::ParserError(
-                        "METRICS clause can only be specified once".to_string(),
-                    ));
-                }
-                clauses.push(clause);
-            } else if self.parse_keyword(Keyword::FACTS) {
-                let items = self.parse_comma_separated(Parser::parse_semantic_view_element)?;
-                let clause = SemanticViewQueryClause::Facts(items);
-                if seen(&clauses, &clause) {
-                    return Err(ParserError::ParserError(
-                        "FACTS clause can only be specified once".to_string(),
-                    ));
-                }
-                clauses.push(clause);
-            } else if self.parse_keyword(Keyword::WHERE) {
-                if where_clause.is_some() {
-                    return Err(ParserError::ParserError(
-                        "WHERE clause can only be specified once".to_string(),
-                    ));
-                }
-                where_clause = Some(self.parse_expr()?);
-            } else {
-                let tok = self.peek_token_ref();
-                parser_err!(
-                    format!(
-                        "Expected one of DIMENSIONS, METRICS, FACTS or WHERE, got {}",
-                        tok.token
-                    ),
-                    tok.span.start
-                )?;
-            }
-        }
-
-        self.expect_token(&Token::RParen)?;
-
-        let alias = self.maybe_parse_table_alias()?;
-
-        Ok(TableFactor::SemanticView {
-            name,
-            clauses,
-            where_clause,
-            alias,
-        })
-    }
-
-    /// Parse a single `SEMANTIC_VIEW()` element: a (possibly wildcard)
-    /// expression optionally followed by `AS <alias>`.
-    fn parse_semantic_view_element(&mut self) -> Result<ExprWithAlias, ParserError> {
-        let expr = self.parse_wildcard_expr()?;
-        let alias = if self.parse_keyword(Keyword::AS) {
-            Some(self.parse_identifier()?)
-        } else {
-            None
-        };
-        Ok(ExprWithAlias { expr, alias })
     }
 
     fn parse_match_recognize(&mut self, table: TableFactor) -> Result<TableFactor, ParserError> {
