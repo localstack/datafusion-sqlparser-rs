@@ -24449,7 +24449,7 @@ impl<'a> Parser<'a> {
             Some(word) if word.eq_ignore_ascii_case("DEPLOYMENTS") => {
                 ("OPENFLOW DEPLOYMENTS", "OPENFLOW DEPLOYMENT")
             }
-            Some(word) if is_future && word.eq_ignore_ascii_case("CONNECTORS") => {
+            Some(word) if word.eq_ignore_ascii_case("CONNECTORS") => {
                 ("OPENFLOW CONNECTORS", "OPENFLOW CONNECTOR")
             }
             _ => return Ok(None),

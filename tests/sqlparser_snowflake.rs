@@ -12158,6 +12158,7 @@ fn ordinary_reference_names_keep_their_parenthesized_clauses() {
 #[test]
 fn grant_openflow_bulk_ownership_targets() {
     for (selector, plural, object_type) in [
+        ("ALL", "OPENFLOW CONNECTORS", "OPENFLOW CONNECTOR"),
         ("FUTURE", "OPENFLOW CONNECTORS", "OPENFLOW CONNECTOR"),
         ("ALL", "OPENFLOW DEPLOYMENTS", "OPENFLOW DEPLOYMENT"),
         ("FUTURE", "OPENFLOW DEPLOYMENTS", "OPENFLOW DEPLOYMENT"),
@@ -12196,7 +12197,6 @@ fn grant_openflow_bulk_ownership_targets() {
 #[test]
 fn grant_openflow_bulk_ownership_preserves_legacy_parser_errors() {
     for target_and_recipient in [
-        "ALL OPENFLOW CONNECTORS IN SCHEMA db.sch TO ROLE r",
         "FUTURE OPENFLOW CONNECTORS IN SCHEMA db.sch TO ROLE r COPY CURRENT GRANTS",
         "ALL OPENFLOW DEPLOYMENTS IN SCHEMA db.sch TO ROLE r REVOKE CURRENT GRANTS",
         "FUTURE OPENFLOW DEPLOYMENTS IN DATABASE db TO DATABASE ROLE db.r",
