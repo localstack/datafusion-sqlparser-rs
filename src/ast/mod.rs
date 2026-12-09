@@ -19397,6 +19397,10 @@ pub struct CatalogRestAuthentication {
     pub oauth_client_id: Option<String>,
     /// Optional `OAUTH_CLIENT_SECRET = '…'`.
     pub oauth_client_secret: Option<String>,
+    /// Optional `OAUTH_GRANT_TYPE = …`.
+    pub oauth_grant_type: Option<String>,
+    /// Optional `OAUTH_AUDIENCE = '…'`.
+    pub oauth_audience: Option<String>,
     /// Optional `OAUTH_ALLOWED_SCOPES = ('…' [, '…' …])`.
     pub oauth_allowed_scopes: Vec<String>,
     /// Optional `AWS_ACCESS_KEY_ID = '…'`.
@@ -19438,6 +19442,16 @@ impl fmt::Display for CatalogRestAuthentication {
                 f,
                 " OAUTH_CLIENT_SECRET = '{}'",
                 value::escape_single_quote_string(v)
+            )?;
+        }
+        if let Some(ref grant_type) = self.oauth_grant_type {
+            write!(f, " OAUTH_GRANT_TYPE = {grant_type}")?;
+        }
+        if let Some(ref audience) = self.oauth_audience {
+            write!(
+                f,
+                " OAUTH_AUDIENCE = '{}'",
+                value::escape_single_quote_string(audience)
             )?;
         }
         if !self.oauth_allowed_scopes.is_empty() {
