@@ -814,6 +814,7 @@ struct State<'a> {
     peekable: Peekable<Chars<'a>>,
     line: u64,
     col: u64,
+    in_streamlit_location: bool,
 }
 
 impl State<'_> {
@@ -1038,6 +1039,7 @@ impl<'a> Tokenizer<'a> {
             peekable: self.query.chars().peekable(),
             line: 1,
             col: 1,
+            in_streamlit_location: false,
         };
         let start = state.location();
         let token = self.next_token(&mut state, None, None)?;
@@ -1053,6 +1055,7 @@ impl<'a> Tokenizer<'a> {
             peekable: self.query.chars().peekable(),
             line: 1,
             col: 1,
+            in_streamlit_location: false,
         };
         let mut locations = Vec::new();
         let decoded = self.tokenize_quoted_string_with_locations(
@@ -1103,6 +1106,7 @@ impl<'a> Tokenizer<'a> {
             peekable: self.query.chars().peekable(),
             line: 1,
             col: 1,
+            in_streamlit_location: false,
         };
 
         let mut prev_non_ws = buf
@@ -1205,6 +1209,7 @@ impl<'a> Tokenizer<'a> {
             peekable: hint_content.chars().peekable(),
             line: span.start.line,
             col: span.start.column,
+            in_streamlit_location: false,
         };
 
         // Tokenize the hint content and add tokens to the buffer
@@ -1325,6 +1330,12 @@ impl<'a> Tokenizer<'a> {
             chars.next();
             chars.next();
             chars.next();
+            let streamlit = "streamlit/";
+            chars.in_streamlit_location = chars
+                .peekable
+                .clone()
+                .take(streamlit.len())
+                .eq(streamlit.chars());
             return Ok(Some(Token::SnowflakeStageUrlPrefix));
         }
 
@@ -1334,6 +1345,7 @@ impl<'a> Tokenizer<'a> {
                 peekable: word.chars().peekable(),
                 line: 0,
                 col: 0,
+                in_streamlit_location: false,
             };
             let mut s = peeking_take_while(&mut inner_state, |ch| matches!(ch, '0'..='9' | '.'));
             let s2 = peeking_take_while(chars, |ch| matches!(ch, '0'..='9' | '.'));
@@ -1365,6 +1377,18 @@ impl<'a> Tokenizer<'a> {
         prev_token: Option<&Token>,
         prev_non_ws_token: Option<&Token>,
     ) -> Result<Option<Token>, TokenizerError> {
+        if matches!(
+            prev_token,
+            Some(
+                Token::Whitespace(_)
+                    | Token::SemiColon
+                    | Token::LParen
+                    | Token::RParen
+                    | Token::Comma
+            )
+        ) {
+            chars.in_streamlit_location = false;
+        }
         match chars.peek() {
             Some(&ch) => match ch {
                 ch if prev_token == Some(&Token::Period)
@@ -1588,7 +1612,8 @@ impl<'a> Tokenizer<'a> {
                 // delimited (quoted) identifier
                 quote_start if self.dialect.is_delimited_identifier_start(ch) => {
                     let literal_backticks = quote_start == '`' && self.literal_backtick_identifiers;
-                    let word = self.tokenize_quoted_identifier(quote_start, chars, !literal_backticks)?;
+                    let word =
+                        self.tokenize_quoted_identifier(quote_start, chars, !literal_backticks)?;
                     let token = if literal_backticks {
                         Token::make_word_owned(format!("`{}`", word.to_uppercase()), Some('"'))
                     } else {
@@ -1847,13 +1872,16 @@ impl<'a> Tokenizer<'a> {
                     }
                 }
                 '/' => {
+                    let in_streamlit_location = chars.in_streamlit_location;
                     chars.next(); // consume the '/'
                     match chars.peek() {
                         Some('*') => {
                             chars.next(); // consume the '*', starting a multi-line comment
                             self.tokenize_multiline_comment(chars)
                         }
-                        Some('/') if dialect_of!(self is SnowflakeDialect) => {
+                        Some('/')
+                            if dialect_of!(self is SnowflakeDialect) && !in_streamlit_location =>
+                        {
                             chars.next(); // consume the second '/', starting a snowflake single-line comment
                             let comment = self.tokenize_single_line_comment(chars);
                             Ok(Some(Token::Whitespace(Whitespace::SingleLineComment {
@@ -2336,6 +2364,7 @@ impl<'a> Tokenizer<'a> {
                     peekable: chars.peekable.clone(),
                     line: chars.line,
                     col: chars.col,
+                    in_streamlit_location: chars.in_streamlit_location,
                 };
 
                 loop {
@@ -4398,6 +4427,7 @@ mod tests {
             peekable: s.chars().peekable(),
             line: 0,
             col: 0,
+            in_streamlit_location: false,
         };
 
         assert_eq!(
