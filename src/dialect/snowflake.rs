@@ -10546,6 +10546,7 @@ fn parse_create_catalog_integration(
     let mut first_legacy_auth_error = None;
     let mut superseded_incomplete_rest_block = None;
     let mut duplicate_bearer_auth = false;
+    let mut superseded_token_exchange_options = false;
     let mut enabled: Option<bool> = None;
     let mut refresh_interval_seconds: Option<u64> = None;
     let mut comment: Option<String> = None;
@@ -10598,6 +10599,8 @@ fn parse_create_catalog_integration(
             }
             let has_bearer = auth.bearer_token.is_some();
             if let Some(previous) = rest_authentication.replace(auth) {
+                superseded_token_exchange_options |=
+                    previous.oauth_grant_type.is_some() || previous.oauth_audience.is_some();
                 if previous.auth_type.is_none() {
                     if !missing_type {
                         superseded_incomplete_rest_block.get_or_insert(CatalogRestBlock::Authentication);
@@ -10675,6 +10678,9 @@ fn parse_create_catalog_integration(
         if duplicate_bearer_auth && superseded_incomplete_rest_block.is_none() {
             return Err(ParserError::ParserError(DUPLICATE_AUTH.into()));
         }
+    }
+    if superseded_token_exchange_options {
+        return Err(ParserError::ParserError(DUPLICATE_AUTH.into()));
     }
     if let Some(auth) = &mut rest_authentication {
         if matches!(catalog_source, CatalogSource::IcebergRest)
@@ -10823,6 +10829,8 @@ fn parse_catalog_rest_authentication(
     let mut bearer_token = None;
     let mut oauth_client_id: Option<String> = None;
     let mut oauth_client_secret: Option<String> = None;
+    let mut oauth_grant_type = None;
+    let mut oauth_audience = None;
     let mut oauth_allowed_scopes: Vec<String> = vec![];
     let mut aws_access_key_id: Option<String> = None;
     let mut aws_secret_access_key: Option<String> = None;
@@ -10851,6 +10859,12 @@ fn parse_catalog_rest_authentication(
         } else if parser.parse_keyword(Keyword::OAUTH_CLIENT_SECRET) {
             parser.expect_token(&Token::Eq)?;
             oauth_client_secret = Some(parse_catalog_secret(parser, secrets)?);
+        } else if parse_bare_word(parser, "OAUTH_GRANT_TYPE") {
+            parser.expect_token(&Token::Eq)?;
+            oauth_grant_type = Some(parser.parse_identifier()?.to_string());
+        } else if parse_bare_word(parser, "OAUTH_AUDIENCE") {
+            parser.expect_token(&Token::Eq)?;
+            oauth_audience = Some(parser.parse_literal_string()?);
         } else if parser.parse_keyword(Keyword::OAUTH_ALLOWED_SCOPES) {
             parser.expect_token(&Token::Eq)?;
             parser.expect_token(&Token::LParen)?;
@@ -10883,6 +10897,8 @@ fn parse_catalog_rest_authentication(
         bearer_token,
         oauth_client_id,
         oauth_client_secret,
+        oauth_grant_type,
+        oauth_audience,
         oauth_allowed_scopes,
         aws_access_key_id,
         aws_secret_access_key,
