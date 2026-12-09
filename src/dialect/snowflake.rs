@@ -52,7 +52,7 @@ use crate::ast::{
     SemanticViewNonAdditiveDimension,
     SemanticViewRelationship, SemanticViewTable, SemanticViewTableSource, SetExpr, ShowKeysKind, ShowObjects,
     ShowPolicyEntity, ShowSemanticElementKind, ShowSemanticLimitSyntax,
-    ShowStatementFilterPosition, ShowStatementOptions,
+    ShowStatementFilter, ShowStatementFilterPosition, ShowStatementOptions,
     SqlOption, Statement, StorageLifecyclePolicy, StorageSerializationPolicy, TableObject, Tag,
     TagsColumnOption, Value, ValueWithSpan, WrappedCollection,
 };
@@ -1647,6 +1647,17 @@ impl SnowflakeDialect {
             }
             if parser.parse_keywords(&[Keyword::EXTERNAL, Keyword::ACCESS, Keyword::INTEGRATIONS]) {
                 return Some(parse_show_external_access_integrations(parser));
+            }
+            if ["OPENFLOW", "RUNTIME", "INTEGRATIONS"]
+                .iter()
+                .enumerate()
+                .all(|(offset, expected)| {
+                    matches!(&parser.peek_nth_token_ref(offset).token,
+                        Token::Word(word) if word.quote_style.is_none()
+                            && word.value.eq_ignore_ascii_case(expected))
+                })
+            {
+                return Some(parse_show_openflow_runtime_integrations(parser));
             }
             if parser.parse_keyword(Keyword::INTEGRATIONS) {
                 // SHOW INTEGRATIONS (family-agnostic)
@@ -11452,6 +11463,24 @@ fn parse_describe_external_access_integration(
 fn parse_show_external_access_integrations(parser: &mut Parser) -> Result<Statement, ParserError> {
     let filter = parser.parse_show_statement_filter()?;
     Ok(Statement::ShowExternalAccessIntegrations { filter })
+}
+
+fn parse_show_openflow_runtime_integrations(parser: &mut Parser) -> Result<Statement, ParserError> {
+    for _ in 0..3 {
+        parser.advance_token();
+    }
+    let filter = if parser.parse_keyword(Keyword::LIKE) {
+        let operand = parser.next_token();
+        let pattern = match operand.token {
+            Token::SingleQuotedString(pattern) => pattern,
+            Token::DollarQuotedString(pattern) => pattern.value,
+            _ => return Err(ParserError::UnexpectedTokens(vec![operand])),
+        };
+        Some(ShowStatementFilter::Like(pattern))
+    } else {
+        None
+    };
+    Ok(Statement::ShowOpenflowRuntimeIntegrations { filter })
 }
 
 /// Parse `DESC[RIBE] INTEGRATION <name>` (family-agnostic).
