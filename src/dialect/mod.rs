@@ -56,6 +56,7 @@ pub use self::snowflake::{parse_create_table_ctas_header, CreateTableCtasHeader}
 pub use self::snowflake::{join_policy_statement, JoinPolicyStatement};
 pub use self::snowflake::{privacy_policy_statement, PrivacyPolicyStatement};
 pub use self::snowflake::SnowflakeDialect;
+pub(crate) use self::snowflake::parse_alter_iceberg_table_properties;
 pub use self::spark::SparkSqlDialect;
 pub use self::sqlite::SQLiteDialect;
 pub use self::teradata::TeradataDialect;

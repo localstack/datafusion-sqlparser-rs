@@ -3562,6 +3562,44 @@ fn expect_external_function_property(
     }
 }
 
+pub(crate) fn parse_alter_iceberg_table_properties(
+    parser: &mut Parser,
+) -> Result<Option<AlterTableOperation>, ParserError> {
+    if !matches!(
+        &parser.peek_nth_token_ref(1).token,
+        Token::Word(word) if word.quote_style.is_none() && word.value.eq_ignore_ascii_case("TABLE_PROPERTIES")
+    ) {
+        return Ok(None);
+    }
+    let unset = if parser.parse_keyword(Keyword::SET) {
+        false
+    } else if parser.parse_keyword(Keyword::UNSET) {
+        true
+    } else {
+        return Ok(None);
+    };
+    parser.next_token();
+    if !unset {
+        parser.expect_token(&Token::Eq)?;
+    }
+    parser.expect_token(&Token::LParen)?;
+    let entries = parser.parse_comma_separated(|parser| {
+        let key = parse_single_quoted_string(parser)?;
+        let value = if unset {
+            None
+        } else {
+            parser.expect_token(&Token::Eq)?;
+            Some(parse_single_quoted_string(parser)?)
+        };
+        Ok(crate::ast::IcebergTableProperty { key, value })
+    })?;
+    parser.expect_token(&Token::RParen)?;
+    if !matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
+        return parser.expected_ref("end of statement", parser.peek_token_ref());
+    }
+    Ok(Some(AlterTableOperation::IcebergTableProperties { unset, entries }))
+}
+
 fn parse_single_quoted_string(parser: &mut Parser) -> Result<ValueWithSpan, ParserError> {
     let token = parser.next_token();
     match token.token {
