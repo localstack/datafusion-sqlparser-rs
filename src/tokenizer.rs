@@ -1044,6 +1044,33 @@ impl<'a> Tokenizer<'a> {
         Ok(token.map(|token| TokenWithSpan::at(token, start, state.location())))
     }
 
+    /// Decode a single-quoted literal, mapping decoded byte boundaries to
+    /// their source locations (including the boundary before the closing quote).
+    pub fn single_quoted_string_locations(
+        &self,
+    ) -> Result<(String, Vec<(usize, Location)>), TokenizerError> {
+        let mut state = State {
+            peekable: self.query.chars().peekable(),
+            line: 1,
+            col: 1,
+        };
+        let mut locations = Vec::new();
+        let decoded = self.tokenize_quoted_string_with_locations(
+            &mut state,
+            TokenizeQuotedStringSettings {
+                quote_style: '\'',
+                num_quote_chars: NumStringQuoteChars::One,
+                num_opening_quotes_to_consume: 1,
+                backslash_escape: self.dialect.supports_string_literal_backslash_escape(),
+            },
+            |offset, location| locations.push((offset, location)),
+        )?;
+        if state.peek().is_some() {
+            return self.tokenizer_error(state.location(), "unexpected text after string literal");
+        }
+        Ok((decoded, locations))
+    }
+
     /// Tokenize the statement and produce a vector of tokens
     pub fn tokenize(&mut self) -> Result<Vec<Token>, TokenizerError> {
         let twl = self.tokenize_with_location()?;
@@ -2608,6 +2635,15 @@ impl<'a> Tokenizer<'a> {
         chars: &mut State,
         settings: TokenizeQuotedStringSettings,
     ) -> Result<String, TokenizerError> {
+        self.tokenize_quoted_string_with_locations(chars, settings, |_, _| {})
+    }
+
+    fn tokenize_quoted_string_with_locations(
+        &self,
+        chars: &mut State,
+        settings: TokenizeQuotedStringSettings,
+        mut record_location: impl FnMut(usize, Location),
+    ) -> Result<String, TokenizerError> {
         let mut s = String::new();
         let error_loc = chars.location();
 
@@ -2620,6 +2656,7 @@ impl<'a> Tokenizer<'a> {
 
         let mut num_consecutive_quotes = 0;
         while let Some(&ch) = chars.peek() {
+            record_location(s.len(), chars.location());
             let pending_final_quote = match settings.num_quote_chars {
                 NumStringQuoteChars::One => Some(NumStringQuoteChars::One),
                 n @ NumStringQuoteChars::Many(count)
