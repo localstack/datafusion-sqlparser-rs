@@ -2248,6 +2248,10 @@ impl Spanned for Expr {
                 .span()
                 .union(&union_spans(collation.0.iter().map(|i| i.span()))),
             Expr::Nested(expr) => expr.span(),
+            Expr::MatchRecognizeRunning {
+                operand,
+                operand_token,
+            } => operand_token.0.span.union(&operand.span()),
             Expr::Value(value) => value.span(),
             Expr::TypedString(TypedString { value, .. }) => value.span(),
             Expr::Function(function) => function.span(),

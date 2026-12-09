@@ -489,7 +489,7 @@ pub struct Parser<'a> {
     /// ([`MAX_EXPR_CHAIN_LENGTH`]); the parser itself does not recurse there.
     chain_counter: RecursionCounter,
     match_recognize_definition: bool,
-    match_recognize_semantics: Option<RunningFinal>,
+    match_recognize_final: bool,
 }
 
 /// Whether an alias names a select item or a table.
@@ -546,7 +546,7 @@ impl<'a> Parser<'a> {
             block_counter: RecursionCounter::new(MAX_SCRIPTING_BLOCK_DEPTH),
             chain_counter: RecursionCounter::new(MAX_EXPR_CHAIN_LENGTH),
             match_recognize_definition: false,
-            match_recognize_semantics: None,
+            match_recognize_final: false,
             options: ParserOptions::new().with_trailing_commas(dialect.supports_trailing_commas()),
             preserve_copy_load_option_groups: false,
             in_copy: false,
@@ -2488,7 +2488,7 @@ impl<'a> Parser<'a> {
     pub fn parse_prefix(&mut self) -> Result<Expr, ParserError> {
         if self.match_recognize_definition {
             if self.parse_keyword(Keyword::FINAL) {
-                self.match_recognize_semantics = Some(RunningFinal::Final);
+                self.match_recognize_final = true;
                 return self.parse_prefix();
             }
             if matches!(
@@ -2497,8 +2497,11 @@ impl<'a> Parser<'a> {
                     if w.quote_style.is_none() && w.value.eq_ignore_ascii_case("RUNNING")
             ) {
                 self.next_token();
-                self.match_recognize_semantics = Some(RunningFinal::Running);
-                return self.parse_prefix();
+                let operand_token = AttachedToken(self.peek_token());
+                return Ok(Expr::MatchRecognizeRunning {
+                    operand: Box::new(self.parse_prefix()?),
+                    operand_token,
+                });
             }
         }
         // allow the dialect to override prefix parsing
@@ -23722,15 +23725,15 @@ impl<'a> Parser<'a> {
         let symbols = self.parse_comma_separated(|p| {
             let symbol = p.parse_identifier()?;
             p.expect_keyword_is(Keyword::AS)?;
-            p.match_recognize_definition = true;
-            p.match_recognize_semantics = None;
-            let definition = p.parse_expr()?;
-            p.match_recognize_definition = false;
-            let semantics = p.match_recognize_semantics.take();
+            let outer_definition = core::mem::replace(&mut p.match_recognize_definition, true);
+            let outer_final = core::mem::take(&mut p.match_recognize_final);
+            let definition = p.parse_expr();
+            p.match_recognize_definition = outer_definition;
+            let has_final = core::mem::replace(&mut p.match_recognize_final, outer_final);
             Ok(SymbolDefinition {
                 symbol,
-                semantics,
-                definition,
+                semantics: has_final.then_some(RunningFinal::Final),
+                definition: definition?,
             })
         })?;
 
