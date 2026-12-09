@@ -7699,6 +7699,7 @@ fn test_create_catalog_integration_minimal_iceberg_rest_oauth() {
             glue_region: None,
             rest_config,
             rest_authentication,
+            superseded_incomplete_rest_block: None,
             enabled,
             refresh_interval_seconds,
             comment,
@@ -7713,7 +7714,7 @@ fn test_create_catalog_integration_minimal_iceberg_rest_oauth() {
             assert_eq!(Some("https://rest.example.com"), cfg.catalog_uri.as_deref());
             assert!(cfg.catalog_name.is_none());
             let auth = rest_authentication.expect("rest_authentication");
-            assert_eq!("OAUTH", auth.auth_type);
+            assert_eq!(Some("OAUTH"), auth.auth_type.as_deref());
             assert_eq!(Some("cid".to_string()), auth.oauth_client_id);
             assert_eq!(Some("secret".to_string()), auth.oauth_client_secret);
             assert_eq!(
@@ -7851,7 +7852,7 @@ fn test_create_catalog_integration_aws_sigv4_auth() {
         } => {
             assert_eq!(CatalogSource::Glue, catalog_source);
             let auth = rest_authentication.expect("rest_authentication");
-            assert_eq!("AWS_SIGV4", auth.auth_type);
+            assert_eq!(Some("AWS_SIGV4"), auth.auth_type.as_deref());
             assert_eq!(Some("AKIA...".to_string()), auth.aws_access_key_id);
             assert_eq!(Some("secret".to_string()), auth.aws_secret_access_key);
             assert_eq!(Some("us-east-1".to_string()), auth.aws_region);

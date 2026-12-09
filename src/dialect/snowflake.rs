@@ -34,7 +34,8 @@ use crate::ast::{
     AlterProcedure, AlterProcedureOperation, AlterRoleOperation, AlterSemanticViewOperation,
     AlterSessionPolicyOperation, AlterSnowflakeSecretOperation, AlterStageOperation,
     AlterStreamlitOperation, AlterTable, AlterTableOperation, AlterTableType, AlterTagOperation,
-    BackupPolicyPhase, BackupSetTargetKind, CatalogRestAuthentication, CatalogRestConfig,
+    BackupPolicyPhase, BackupSetTargetKind, CatalogRestAuthentication, CatalogRestBlock,
+    CatalogRestConfig,
     CatalogSource, CatalogSyncNamespaceMode, CatalogTableFormat, ColumnOption, ColumnPolicy,
     ColumnPolicyProperty, ContactEntry, CopyIntoSnowflakeKind, CreateFunction, CreateFunctionBody,
     CreateSemanticView, CreateTable, CreateTableCopyKind, CreateTableLikeKind, DatabaseReplica, DollarQuotedString,
@@ -10526,13 +10527,20 @@ fn parse_create_catalog_integration(
     let mut glue_catalog_id = None;
     let mut glue_region = None;
     let mut rest_config: Option<CatalogRestConfig> = None;
-    let mut invalid_earlier_rest_config = false;
+    let mut earlier_postgres_instance = false;
     let mut rest_authentication: Option<CatalogRestAuthentication> = None;
+    let mut secrets = Vec::new();
+    let mut auth_type_location = None;
+    let mut first_legacy_error = None;
+    let mut first_legacy_auth_error = None;
+    let mut superseded_incomplete_rest_block = None;
+    let mut duplicate_bearer_auth = false;
     let mut enabled: Option<bool> = None;
     let mut refresh_interval_seconds: Option<u64> = None;
     let mut comment: Option<String> = None;
 
-    loop {
+    const DUPLICATE_AUTH: &str = "Duplicate REST_AUTHENTICATION";
+    let parsed_options = (|| loop {
         if parser.parse_keyword(Keyword::CATALOG_SOURCE) {
             parser.expect_token(&Token::Eq)?;
             catalog_source = Some(parse_catalog_source(parser)?);
@@ -10555,22 +10563,47 @@ fn parse_create_catalog_integration(
             parser.expect_token(&Token::Eq)?;
             parser.expect_token(&Token::LParen)?;
             let config = parse_catalog_rest_config(parser)?;
-            invalid_earlier_rest_config |= rest_config
-                .replace(config)
-                .as_ref()
-                .and_then(catalog_rest_config_error)
-                .is_some();
+            let missing_uri = config.catalog_uri.is_none();
+            if missing_uri {
+                first_legacy_error.get_or_insert("CATALOG_URI is required in REST_CONFIG");
+            }
+            if let Some(previous) = rest_config.replace(config) {
+                if !missing_uri && previous.catalog_uri.is_none() {
+                    superseded_incomplete_rest_block.get_or_insert(CatalogRestBlock::Config);
+                }
+                earlier_postgres_instance |= previous.postgres_instance.is_some();
+            }
             parser.expect_token(&Token::RParen)?;
         } else if parser.parse_keyword(Keyword::REST_AUTHENTICATION) {
             parser.expect_token(&Token::Eq)?;
             parser.expect_token(&Token::LParen)?;
-            let auth = parse_catalog_rest_authentication(parser)?;
-            if rest_authentication.as_ref().is_some_and(|previous| {
-                previous.bearer_token.is_some() || auth.bearer_token.is_some()
-            }) {
-                return Err(ParserError::ParserError("Duplicate REST_AUTHENTICATION".into()));
+            let (auth, type_location) = parse_catalog_rest_authentication(parser, &mut secrets)?;
+            auth_type_location = type_location;
+            let missing_type = auth.auth_type.is_none();
+            if missing_type {
+                let message = "TYPE is required in REST_AUTHENTICATION";
+                first_legacy_error.get_or_insert(message);
+                first_legacy_auth_error.get_or_insert(message);
             }
-            rest_authentication = Some(auth);
+            let has_bearer = auth.bearer_token.is_some();
+            if let Some(previous) = rest_authentication.replace(auth) {
+                if previous.auth_type.is_none() {
+                    if !missing_type {
+                        superseded_incomplete_rest_block.get_or_insert(CatalogRestBlock::Authentication);
+                    }
+                } else if !missing_type && (has_bearer || previous.bearer_token.is_some()) {
+                    first_legacy_error.get_or_insert(DUPLICATE_AUTH);
+                    first_legacy_auth_error.get_or_insert(DUPLICATE_AUTH);
+                    duplicate_bearer_auth = true;
+                }
+                if let Some(ValueWithSpan { value: Value::SingleQuotedString(secret), span }) =
+                    previous.bearer_token
+                {
+                    if !secret.is_empty() {
+                        secrets.push((TokenWithSpan::new(Token::EOF, span).into(), secret));
+                    }
+                }
+            }
             parser.expect_token(&Token::RParen)?;
         } else if parser.parse_keyword(Keyword::ENABLED) {
             parser.expect_token(&Token::Eq)?;
@@ -10582,29 +10615,68 @@ fn parse_create_catalog_integration(
             parser.expect_token(&Token::Eq)?;
             comment = Some(parser.parse_comment_value()?);
         } else {
-            break;
+            break Ok(());
         }
-    }
+    })();
 
-    let catalog_source = catalog_source.ok_or_else(|| {
-        ParserError::ParserError("CATALOG_SOURCE is required in CREATE CATALOG INTEGRATION".into())
-    })?;
-    if catalog_source != CatalogSource::SnowflakePostgres {
-        if let Some(error) = rest_config.as_ref().and_then(catalog_rest_config_error) {
-            return Err(ParserError::ParserError(error.into()));
+    let is_snowflake_postgres = matches!(catalog_source, Some(CatalogSource::SnowflakePostgres));
+    let first_legacy_error = if is_snowflake_postgres {
+        first_legacy_auth_error
+    } else {
+        first_legacy_error
+    };
+    let (catalog_source, table_format, enabled) = parsed_options
+        .and_then(|()| {
+            let catalog_source = catalog_source.ok_or_else(|| {
+                ParserError::ParserError("CATALOG_SOURCE is required in CREATE CATALOG INTEGRATION".into())
+            })?;
+            if !is_snowflake_postgres {
+                if rest_config.as_ref().is_some_and(|config| {
+                    config.catalog_uri.is_some() && config.postgres_instance.is_some()
+                }) {
+                    return Err(ParserError::ParserError("Unexpected POSTGRES_INSTANCE in REST_CONFIG".into()));
+                }
+                if earlier_postgres_instance {
+                    return Err(ParserError::ParserError(
+                        "Invalid earlier REST_CONFIG in CREATE CATALOG INTEGRATION".into(),
+                    ));
+                }
+            }
+            let table_format = table_format.ok_or_else(|| {
+                ParserError::ParserError("TABLE_FORMAT is required in CREATE CATALOG INTEGRATION".into())
+            })?;
+            let enabled = enabled.ok_or_else(|| {
+                ParserError::ParserError("ENABLED is required in CREATE CATALOG INTEGRATION".into())
+            })?;
+            Ok((catalog_source, table_format, enabled))
+        })
+        .map_err(|error| match first_legacy_error {
+            Some(message) => ParserError::ParserError(message.into()),
+            None => error,
+        })?;
+
+    if let Some(message) = first_legacy_error {
+        if !matches!(catalog_source, CatalogSource::IcebergRest)
+            || !matches!(parser.peek_token_ref().token, Token::SemiColon | Token::EOF)
+        {
+            return Err(ParserError::ParserError(message.into()));
         }
-        if invalid_earlier_rest_config {
-            return Err(ParserError::ParserError(
-                "Invalid earlier REST_CONFIG in CREATE CATALOG INTEGRATION".into(),
-            ));
+        if duplicate_bearer_auth && superseded_incomplete_rest_block.is_none() {
+            return Err(ParserError::ParserError(DUPLICATE_AUTH.into()));
         }
     }
-    let table_format = table_format.ok_or_else(|| {
-        ParserError::ParserError("TABLE_FORMAT is required in CREATE CATALOG INTEGRATION".into())
-    })?;
-    let enabled = enabled.ok_or_else(|| {
-        ParserError::ParserError("ENABLED is required in CREATE CATALOG INTEGRATION".into())
-    })?;
+    if let Some(auth) = &mut rest_authentication {
+        if matches!(catalog_source, CatalogSource::IcebergRest)
+            && auth.auth_type.as_ref().is_some_and(|auth_type| {
+                let upper = auth_type.to_ascii_uppercase();
+                !matches!(upper.as_str(), "OAUTH" | "AWS_SIGV4" | "SIGV4" | "BEARER")
+                    && secrets.iter().any(|(_, secret)| upper.contains(&secret.to_ascii_uppercase()))
+            })
+        {
+            auth.sensitive_type_location = auth_type_location;
+        }
+        auth.secret_locations = secrets.into_iter().map(|(location, _)| location).collect();
+    }
 
     Ok(Statement::CreateCatalogIntegration {
         or_replace,
@@ -10618,6 +10690,7 @@ fn parse_create_catalog_integration(
         glue_region,
         rest_config,
         rest_authentication,
+        superseded_incomplete_rest_block,
         enabled,
         refresh_interval_seconds,
         comment,
@@ -10663,16 +10736,6 @@ fn parse_catalog_table_format(parser: &mut Parser) -> Result<CatalogTableFormat,
 }
 
 /// Parse the body of `REST_CONFIG = ( … )`.
-fn catalog_rest_config_error(config: &CatalogRestConfig) -> Option<&'static str> {
-    if config.catalog_uri.is_none() {
-        Some("CATALOG_URI is required in REST_CONFIG")
-    } else if config.postgres_instance.is_some() {
-        Some("Unexpected POSTGRES_INSTANCE in REST_CONFIG")
-    } else {
-        None
-    }
-}
-
 fn parse_catalog_rest_config(parser: &mut Parser) -> Result<CatalogRestConfig, ParserError> {
     let mut catalog_uri: Option<String> = None;
     let mut postgres_instance = None;
@@ -10742,8 +10805,10 @@ fn parse_oauth_scope_segment(parser: &mut Parser) -> Result<String, ParserError>
 /// Parse the body of `REST_AUTHENTICATION = ( … )`.
 fn parse_catalog_rest_authentication(
     parser: &mut Parser,
-) -> Result<CatalogRestAuthentication, ParserError> {
+    secrets: &mut Vec<(AttachedToken, String)>,
+) -> Result<(CatalogRestAuthentication, Option<AttachedToken>), ParserError> {
     let mut auth_type: Option<String> = None;
+    let mut type_location = None;
     let mut bearer_token = None;
     let mut oauth_client_id: Option<String> = None;
     let mut oauth_client_secret: Option<String> = None;
@@ -10757,7 +10822,9 @@ fn parse_catalog_rest_authentication(
         let _ = parser.consume_token(&Token::Comma);
         if parser.parse_keyword(Keyword::TYPE) {
             parser.expect_token(&Token::Eq)?;
-            auth_type = Some(parser.parse_identifier()?.value);
+            let ident = parser.parse_identifier()?;
+            type_location = Some(TokenWithSpan::new(Token::EOF, ident.span).into());
+            auth_type = Some(ident.value);
         } else if bearer_token.is_none() && parser.parse_keyword(Keyword::BEARER_TOKEN) {
             parser.expect_token(&Token::Eq)?;
             let token = parser.next_token();
@@ -10772,7 +10839,7 @@ fn parse_catalog_rest_authentication(
             oauth_client_id = Some(parser.parse_literal_string()?);
         } else if parser.parse_keyword(Keyword::OAUTH_CLIENT_SECRET) {
             parser.expect_token(&Token::Eq)?;
-            oauth_client_secret = Some(parser.parse_literal_string()?);
+            oauth_client_secret = Some(parse_catalog_secret(parser, secrets)?);
         } else if parser.parse_keyword(Keyword::OAUTH_ALLOWED_SCOPES) {
             parser.expect_token(&Token::Eq)?;
             parser.expect_token(&Token::LParen)?;
@@ -10788,7 +10855,7 @@ fn parse_catalog_rest_authentication(
             aws_access_key_id = Some(parser.parse_literal_string()?);
         } else if parser.parse_keyword(Keyword::AWS_SECRET_ACCESS_KEY) {
             parser.expect_token(&Token::Eq)?;
-            aws_secret_access_key = Some(parser.parse_literal_string()?);
+            aws_secret_access_key = Some(parse_catalog_secret(parser, secrets)?);
         } else if parser.parse_keyword(Keyword::AWS_REGION) {
             parser.expect_token(&Token::Eq)?;
             aws_region = Some(parser.parse_literal_string()?);
@@ -10800,11 +10867,7 @@ fn parse_catalog_rest_authentication(
         }
     }
 
-    let auth_type = auth_type.ok_or_else(|| {
-        ParserError::ParserError("TYPE is required in REST_AUTHENTICATION".into())
-    })?;
-
-    Ok(CatalogRestAuthentication {
+    Ok((CatalogRestAuthentication {
         auth_type,
         bearer_token,
         oauth_client_id,
@@ -10814,7 +10877,21 @@ fn parse_catalog_rest_authentication(
         aws_secret_access_key,
         aws_region,
         aws_service,
-    })
+        secret_locations: Vec::new(),
+        sensitive_type_location: None,
+    }, type_location))
+}
+
+fn parse_catalog_secret(
+    parser: &mut Parser,
+    secrets: &mut Vec<(AttachedToken, String)>,
+) -> Result<String, ParserError> {
+    let span = parser.peek_token_ref().span;
+    let value = parser.parse_literal_string()?;
+    if !value.is_empty() {
+        secrets.push((TokenWithSpan::new(Token::EOF, span).into(), value.clone()));
+    }
+    Ok(value)
 }
 
 /// Parse `TRUE` or `FALSE`.
