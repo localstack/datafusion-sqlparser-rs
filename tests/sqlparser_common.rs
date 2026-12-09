@@ -20896,6 +20896,10 @@ fn test_parse_semantic_view_table_factor() {
             "SELECT * FROM SEMANTIC_VIEW(model FACTS a.x AS foo, b.y DIMENSIONS a.d AS bar)",
             None,
         ),
+        (
+            "SELECT * FROM SEMANTIC_VIEW(model METRICS a.m revenue DIMENSIONS a.d FACTS a.f)",
+            Some("SELECT * FROM SEMANTIC_VIEW(model METRICS a.m AS revenue DIMENSIONS a.d FACTS a.f)"),
+        ),
         // Written clause order is preserved: DIMENSIONS/METRICS/FACTS keep the
         // order in which they were written rather than being normalised.
         (
