@@ -7887,6 +7887,13 @@ pub enum Statement {
         filter: Option<ShowStatementFilter>,
     },
     /// ```sql
+    /// SHOW OPENFLOW RUNTIME INTEGRATIONS [LIKE '<pattern>']
+    /// ```
+    ShowOpenflowRuntimeIntegrations {
+        /// Optional `LIKE` filter.
+        filter: Option<ShowStatementFilter>,
+    },
+    /// ```sql
     /// ASSERT <condition> [AS <message>]
     /// ```
     Assert {
@@ -12370,6 +12377,13 @@ impl fmt::Display for Statement {
             Statement::ShowIntegrations { filter } => {
                 write!(f, "SHOW INTEGRATIONS")?;
                 if let Some(ref filter) = filter {
+                    write!(f, " {filter}")?;
+                }
+                Ok(())
+            }
+            Statement::ShowOpenflowRuntimeIntegrations { filter } => {
+                write!(f, "SHOW OPENFLOW RUNTIME INTEGRATIONS")?;
+                if let Some(filter) = filter {
                     write!(f, " {filter}")?;
                 }
                 Ok(())
