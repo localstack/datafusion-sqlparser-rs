@@ -7600,6 +7600,8 @@ pub enum Statement {
         rest_config: Option<CatalogRestConfig>,
         /// Optional `REST_AUTHENTICATION = ( … )`.
         rest_authentication: Option<CatalogRestAuthentication>,
+        /// First repeated REST option that overwrote an incomplete block.
+        superseded_incomplete_rest_block: Option<CatalogRestBlock>,
         /// `ENABLED = { TRUE | FALSE }`.
         enabled: bool,
         /// Optional `REFRESH_INTERVAL_SECONDS = <int>`.
@@ -11995,6 +11997,7 @@ impl fmt::Display for Statement {
                 enabled,
                 refresh_interval_seconds,
                 comment,
+                ..
             } => {
                 write!(
                     f,
@@ -19360,6 +19363,17 @@ impl fmt::Display for CatalogTableFormat {
     }
 }
 
+/// An Iceberg REST catalog integration option block.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum CatalogRestBlock {
+    /// `REST_CONFIG`.
+    Config,
+    /// `REST_AUTHENTICATION`.
+    Authentication,
+}
+
 /// `REST_CONFIG = ( … )` options for a `CATALOG INTEGRATION`.
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -19410,7 +19424,7 @@ impl fmt::Display for CatalogRestConfig {
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 pub struct CatalogRestAuthentication {
     /// `TYPE = { OAUTH | AWS_SIGV4 | BEARER | … }` — raw identifier.
-    pub auth_type: String,
+    pub auth_type: Option<String>,
     /// Optional `BEARER_TOKEN = '…'`.
     pub bearer_token: Option<ValueWithSpan>,
     /// Optional `OAUTH_CLIENT_ID = '…'`.
@@ -19427,11 +19441,22 @@ pub struct CatalogRestAuthentication {
     pub aws_region: Option<String>,
     /// Optional `AWS_SERVICE = '…'`.
     pub aws_service: Option<String>,
+    /// Secret literal locations across all submitted authentication blocks.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub secret_locations: Vec<AttachedToken>,
+    /// Location of a TYPE value that would disclose a submitted credential.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub sensitive_type_location: Option<AttachedToken>,
 }
+
+/// Replacement for a credential-bearing REST authentication TYPE.
+pub const CATALOG_AUTH_TYPE_MASK: &str = "☺☺☺☺☺";
 
 impl fmt::Display for CatalogRestAuthentication {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "TYPE = {}", self.auth_type)?;
+        if let Some(auth_type) = &self.auth_type {
+            write!(f, "TYPE = {auth_type}")?;
+        }
         if let Some(ref token) = self.bearer_token {
             write!(f, " BEARER_TOKEN = {token}")?;
         }
