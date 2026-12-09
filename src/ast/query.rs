@@ -2289,7 +2289,7 @@ impl fmt::Display for EmptyMatchesMode {
 pub struct SymbolDefinition {
     /// The symbol identifier.
     pub symbol: Ident,
-    /// Optional `RUNNING` / `FINAL` semantics modifier.
+    /// Optional definition-wide `FINAL` semantics modifier.
     pub semantics: Option<RunningFinal>,
     /// The expression defining the symbol.
     pub definition: Expr,
