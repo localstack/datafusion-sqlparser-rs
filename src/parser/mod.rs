@@ -16442,7 +16442,17 @@ impl<'a> Parser<'a> {
             self.next_token();
             self.expect_token(&Token::LParen)?;
         }
-        let operations = self.with_state(ParserState::AlterTable, |parser| {
+        let properties = if table_type == Some(AlterTableType::Iceberg)
+            && dialect_of!(self is SnowflakeDialect)
+        {
+            parse_alter_iceberg_table_properties(self)?
+        } else {
+            None
+        };
+        let operations = if let Some(operation) = properties {
+            vec![operation]
+        } else {
+            self.with_state(ParserState::AlterTable, |parser| {
             let mut tag_operation = None;
             parser.parse_comma_separated(|parser| {
                 let action_token = (0..4).find_map(|index| {
@@ -16474,7 +16484,8 @@ impl<'a> Parser<'a> {
                 }
                 Ok(operation)
             })
-        })?;
+            })?
+        };
         if wrapped_column_actions {
             self.expect_token(&Token::RParen)?;
         }
