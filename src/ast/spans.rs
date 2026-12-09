@@ -1855,6 +1855,11 @@ impl Spanned for AlterTableOperation {
             AlterTableOperation::SetTblProperties { table_properties } => {
                 union_spans(table_properties.iter().map(|i| i.span()))
             }
+            AlterTableOperation::IcebergTableProperties { entries, .. } => union_spans(
+                entries.iter().map(|entry| {
+                    entry.value.as_ref().map_or(entry.key.span, |value| entry.key.span.union(&value.span))
+                }),
+            ),
             AlterTableOperation::SetLogged => Span::empty(),
             AlterTableOperation::SetUnlogged => Span::empty(),
             AlterTableOperation::OwnerTo { .. } => Span::empty(),
