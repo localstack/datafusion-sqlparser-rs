@@ -172,6 +172,27 @@ impl fmt::Display for ConstraintTarget {
     }
 }
 
+/// An entry in an Iceberg table property list.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct IcebergTableProperty {
+    /// Case-sensitive property name.
+    pub key: ValueWithSpan,
+    /// Property value, omitted for UNSET.
+    pub value: Option<ValueWithSpan>,
+}
+
+impl fmt::Display for IcebergTableProperty {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", self.key)?;
+        if let Some(value) = &self.value {
+            write!(f, " = {value}")?;
+        }
+        Ok(())
+    }
+}
+
 /// An `ALTER TABLE` (`Statement::AlterTable`) operation
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -566,6 +587,13 @@ pub enum AlterTableOperation {
     SetTblProperties {
         /// Table properties specified as SQL options.
         table_properties: Vec<SqlOption>,
+    },
+    /// Snowflake `ALTER ICEBERG TABLE ... SET/UNSET TABLE_PROPERTIES`.
+    IcebergTableProperties {
+        /// Whether this is UNSET rather than SET.
+        unset: bool,
+        /// Entries in SQL order.
+        entries: Vec<IcebergTableProperty>,
     },
     /// `SET LOGGED`
     ///
@@ -1329,6 +1357,10 @@ impl fmt::Display for AlterTableOperation {
             }
             AlterTableOperation::SetLogged => {
                 write!(f, "SET LOGGED")
+            }
+            AlterTableOperation::IcebergTableProperties { unset, entries } => {
+                let prefix = if *unset { "UNSET TABLE_PROPERTIES" } else { "SET TABLE_PROPERTIES =" };
+                write!(f, "{prefix} ({})", display_comma_separated(entries))
             }
             AlterTableOperation::SetUnlogged => {
                 write!(f, "SET UNLOGGED")
