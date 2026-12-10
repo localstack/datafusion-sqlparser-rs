@@ -2488,6 +2488,7 @@ impl<'a> Parser<'a> {
     pub fn parse_prefix(&mut self) -> Result<Expr, ParserError> {
         if self.match_recognize_definition {
             if self.parse_keyword(Keyword::FINAL) {
+                let _guard = self.recursion_counter.try_decrease()?;
                 self.match_recognize_final = true;
                 return self.parse_prefix();
             }
@@ -2496,6 +2497,7 @@ impl<'a> Parser<'a> {
                 Token::Word(w)
                     if w.quote_style.is_none() && w.value.eq_ignore_ascii_case("RUNNING")
             ) {
+                let _guard = self.recursion_counter.try_decrease()?;
                 self.next_token();
                 let operand_token = AttachedToken(self.peek_token());
                 return Ok(Expr::MatchRecognizeRunning {

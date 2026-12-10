@@ -12223,3 +12223,38 @@ fn grant_openflow_bulk_ownership_preserves_legacy_parser_errors() {
         );
     }
 }
+
+fn assert_define_modifier_recursion_limit(modifier: &str) {
+    let within_budget = format!(
+        "SELECT * FROM t MATCH_RECOGNIZE(PATTERN (A B) DEFINE A AS {modifier} true, B AS {modifier} true)"
+    );
+    let over_budget = format!(
+        "SELECT * FROM t MATCH_RECOGNIZE(PATTERN (A) DEFINE A AS {modifier} {modifier} true)"
+    );
+    let dialect = SnowflakeDialect {};
+    let mut parser = Parser::new(&dialect)
+        .with_recursion_limit(6)
+        .try_with_sql(&within_budget)
+        .unwrap();
+    let [statement] = parser.parse_statements().unwrap().try_into().unwrap();
+    assert_eq!(Statement::to_string(&statement), within_budget);
+
+    let mut parser = parser.try_with_sql(&over_budget).unwrap();
+    assert_eq!(
+        parser.parse_statements().err(),
+        Some(ParserError::RecursionLimitExceeded)
+    );
+
+    let mut parser = parser.try_with_sql(&within_budget).unwrap();
+    assert_eq!(parser.parse_statements().unwrap(), vec![statement]);
+}
+
+#[test]
+fn match_recognize_define_running_consumes_recursion_budget() {
+    assert_define_modifier_recursion_limit("RUNNING");
+}
+
+#[test]
+fn match_recognize_define_final_consumes_recursion_budget() {
+    assert_define_modifier_recursion_limit("FINAL");
+}
