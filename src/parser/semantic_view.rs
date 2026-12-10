@@ -20,7 +20,8 @@ impl Parser<'_> {
         // Parse DIMENSIONS, METRICS, FACTS and WHERE clauses in flexible order.
         // Written clause order is preserved (Snowflake's output column order
         // follows it), so the clauses are kept in a single ordered vector. Each
-        // of DIMENSIONS / METRICS / FACTS may still appear at most once.
+        // of DIMENSIONS / METRICS / FACTS may still appear at most once unless
+        // the caller takes over validation.
         let mut clauses: Vec<SemanticViewQueryClause> = Vec::new();
         let mut where_clause = None;
         let seen = |clauses: &[SemanticViewQueryClause], want: &SemanticViewQueryClause| {
@@ -29,11 +30,17 @@ impl Parser<'_> {
                 .any(|c| core::mem::discriminant(c) == core::mem::discriminant(want))
         };
 
-        while self.peek_token_ref().token != Token::RParen {
+        loop {
+            if let Some(validate) = self.semantic_view_clause_validator {
+                validate(self, !clauses.is_empty(), where_clause.is_some())?;
+            }
+            if self.peek_token_ref().token == Token::RParen {
+                break;
+            }
             if self.parse_keyword(Keyword::DIMENSIONS) {
                 let items = self.parse_comma_separated(Parser::parse_semantic_view_element)?;
                 let clause = SemanticViewQueryClause::Dimensions(items);
-                if seen(&clauses, &clause) {
+                if self.semantic_view_clause_validator.is_none() && seen(&clauses, &clause) {
                     return Err(ParserError::ParserError(
                         "DIMENSIONS clause can only be specified once".to_string(),
                     ));
@@ -42,7 +49,7 @@ impl Parser<'_> {
             } else if self.parse_keyword(Keyword::METRICS) {
                 let items = self.parse_comma_separated(Parser::parse_semantic_view_element)?;
                 let clause = SemanticViewQueryClause::Metrics(items);
-                if seen(&clauses, &clause) {
+                if self.semantic_view_clause_validator.is_none() && seen(&clauses, &clause) {
                     return Err(ParserError::ParserError(
                         "METRICS clause can only be specified once".to_string(),
                     ));
@@ -51,7 +58,7 @@ impl Parser<'_> {
             } else if self.parse_keyword(Keyword::FACTS) {
                 let items = self.parse_comma_separated(Parser::parse_semantic_view_element)?;
                 let clause = SemanticViewQueryClause::Facts(items);
-                if seen(&clauses, &clause) {
+                if self.semantic_view_clause_validator.is_none() && seen(&clauses, &clause) {
                     return Err(ParserError::ParserError(
                         "FACTS clause can only be specified once".to_string(),
                     ));
