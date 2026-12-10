@@ -60,7 +60,7 @@ use crate::dialect::{Dialect, Precedence};
 use crate::keywords::Keyword;
 use crate::parser::{IsOptional, Parser, ParserError, TableCopyListGrammar};
 use crate::tokenizer::TokenWithSpan;
-use crate::tokenizer::{Span, Token};
+use crate::tokenizer::{Span, Token, Word};
 #[cfg(not(feature = "std"))]
 use alloc::boxed::Box;
 #[cfg(not(feature = "std"))]
@@ -5684,10 +5684,22 @@ pub fn parse_snowflake_stage_name(parser: &mut Parser) -> Result<ObjectName, Par
 /// Parses a `COPY INTO` statement. Snowflake has two variants, `COPY INTO <table>`
 /// and `COPY INTO <location>` which have different syntax.
 pub fn parse_copy_into(parser: &mut Parser) -> Result<Statement, ParserError> {
-    parser.with_copy_context(parse_copy_into_body)
+    parser.with_copy_context(|parser| parse_copy_into_body(parser, None))
 }
 
-fn parse_copy_into_body(parser: &mut Parser) -> Result<Statement, ParserError> {
+type CopyEncryptionVisitor<'a> = &'a dyn Fn(&ObjectName, &Word);
+
+/// Visits the stage and each encryption option name reached while parsing COPY.
+/// The input starts after `COPY INTO`; names are visited even if parsing their
+/// assignment fails. The caller is responsible for reporting any parse errors.
+pub fn visit_copy_encryption_options(parser: &mut Parser, visit: CopyEncryptionVisitor<'_>) {
+    let _ = parser.with_copy_context(|parser| parse_copy_into_body(parser, Some(visit)));
+}
+
+fn parse_copy_into_body(
+    parser: &mut Parser,
+    visit: Option<CopyEncryptionVisitor<'_>>,
+) -> Result<Statement, ParserError> {
     let kind = match &parser.peek_token_ref().token {
         // Indicates an internal stage
         Token::AtSign | Token::SnowflakeStageUrlPrefix => CopyIntoSnowflakeKind::Location,
@@ -5741,6 +5753,7 @@ fn parse_copy_into_body(parser: &mut Parser) -> Result<Statement, ParserError> {
             &mut stage_params,
             Some(&mut copy_options),
             direct_s3_unload,
+            visit.map(|visit| (&into, visit)),
         )?;
     }
 
@@ -5763,7 +5776,13 @@ fn parse_copy_into_body(parser: &mut Parser) -> Result<Statement, ParserError> {
             if parser.consume_token(&Token::LParen) {
                 from_stage_args = Some(parser.parse_table_function_args()?);
             }
-            parse_stage_params(parser, &mut stage_params, None, false)?;
+            parse_stage_params(
+                parser,
+                &mut stage_params,
+                None,
+                false,
+                from_stage.as_ref().zip(visit),
+            )?;
 
             // Parse an optional alias
             from_stage_alias = parser
@@ -5775,8 +5794,15 @@ fn parse_copy_into_body(parser: &mut Parser) -> Result<Statement, ParserError> {
             // Data unload with a query
             from_query = Some(parser.parse_query()?);
             parser.expect_token(&Token::RParen)?;
-            if matches!(into.0.first(), Some(ObjectNamePart::Identifier(ident)) if ident.value.starts_with("azure://")) {
-                parse_stage_params(parser, &mut stage_params, Some(&mut copy_options), false)?;
+            if matches!(into.0.first(), Some(ObjectNamePart::Identifier(ident)) if ident.value.starts_with("azure://"))
+            {
+                parse_stage_params(
+                    parser,
+                    &mut stage_params,
+                    Some(&mut copy_options),
+                    false,
+                    visit.map(|visit| (&into, visit)),
+                )?;
             }
         }
         _ => {
@@ -5798,7 +5824,18 @@ fn parse_copy_into_body(parser: &mut Parser) -> Result<Statement, ParserError> {
             );
             let unload_options =
                 (kind == CopyIntoSnowflakeKind::Location).then_some(&mut copy_options);
-            parse_stage_params(parser, &mut stage_params, unload_options, direct_s3_unload)?;
+            let stage = if kind == CopyIntoSnowflakeKind::Location {
+                Some(&into)
+            } else {
+                from_stage.as_ref()
+            };
+            parse_stage_params(
+                parser,
+                &mut stage_params,
+                unload_options,
+                direct_s3_unload,
+                stage.zip(visit),
+            )?;
 
             // as
             from_stage_alias = if parser.parse_keyword(Keyword::AS) {
@@ -5898,7 +5935,7 @@ fn parse_copy_into_body(parser: &mut Parser) -> Result<Statement, ParserError> {
             parser.expect_token(&Token::Eq)?;
             validation_mode = Some(parser.next_token().token.to_string());
         } else if direct_s3_unload && parser.parse_keyword(Keyword::ENCRYPTION) {
-            parse_copy_encryption(parser, &mut stage_params)?;
+            parse_copy_encryption(parser, &mut stage_params, visit.map(|visit| (&into, visit)))?;
         } else if (kind != CopyIntoSnowflakeKind::Table || !parser.preserve_copy_load_option_groups)
             && parser.parse_keyword(Keyword::COPY_OPTIONS)
         {
@@ -6234,6 +6271,7 @@ fn parse_stage_params(
     params: &mut StageParamsObject,
     unload_options: Option<&mut Vec<KeyValueOption>>,
     direct_s3_unload: bool,
+    visit: Option<(&ObjectName, CopyEncryptionVisitor<'_>)>,
 ) -> Result<(), ParserError> {
     // URL
     if parser.parse_keyword(Keyword::URL) {
@@ -6276,7 +6314,7 @@ fn parse_stage_params(
 
     // ENCRYPTION
     if parser.parse_keyword(Keyword::ENCRYPTION) {
-        parse_copy_encryption(parser, params)?;
+        parse_copy_encryption(parser, params, visit)?;
     }
 
     Ok(())
@@ -6285,13 +6323,19 @@ fn parse_stage_params(
 fn parse_copy_encryption(
     parser: &mut Parser,
     params: &mut StageParamsObject,
+    visit: Option<(&ObjectName, CopyEncryptionVisitor<'_>)>,
 ) -> Result<(), ParserError> {
     parser.expect_token(&Token::Eq)?;
     params.encryption_specified = true;
-    params
-        .encryption
-        .options
-        .extend(parser.parse_key_value_options(true, &[], false)?.options);
+    params.encryption.options.extend(
+        parser
+            .parse_copy_encryption_options(|name| {
+                if let Some((stage, visit)) = visit {
+                    visit(stage, name);
+                }
+            })?
+            .options,
+    );
     Ok(())
 }
 
