@@ -16374,7 +16374,7 @@ impl<'a> Parser<'a> {
             } else {
                 let options_start = self.index;
                 let (mut options, quoted_property_names) =
-                    self.parse_key_value_options_with_names(false, &[], false, false)?;
+                    self.parse_key_value_options_with_names(false, &[], false, false, |_| {})?;
                 for option in &mut options.options {
                     if !option.option_name.eq_ignore_ascii_case("LOG_EVENT_LEVEL") {
                         continue;
@@ -29791,14 +29791,28 @@ impl<'a> Parser<'a> {
         end_words: &[Keyword],
         optional_equals: bool,
     ) -> Result<KeyValueOptions, ParserError> {
-        self.parse_key_value_options_with_names(parenthesized, end_words, optional_equals, false)
-            .map(|(options, _)| options)
+        self.parse_key_value_options_with_names(
+            parenthesized,
+            end_words,
+            optional_equals,
+            false,
+            |_| {},
+        )
+        .map(|(options, _)| options)
     }
 
     pub(crate) fn parse_create_stage_file_format_options(
         &mut self,
     ) -> Result<KeyValueOptions, ParserError> {
-        self.parse_key_value_options_with_names(true, &[], false, true)
+        self.parse_key_value_options_with_names(true, &[], false, true, |_| {})
+            .map(|(options, _)| options)
+    }
+
+    pub(crate) fn parse_copy_encryption_options(
+        &mut self,
+        visit_name: impl Fn(&Word),
+    ) -> Result<KeyValueOptions, ParserError> {
+        self.parse_key_value_options_with_names(true, &[], false, false, visit_name)
             .map(|(options, _)| options)
     }
 
@@ -29808,6 +29822,7 @@ impl<'a> Parser<'a> {
         end_words: &[Keyword],
         optional_equals: bool,
         preserve_enclosure_quotes: bool,
+        visit_name: impl Fn(&Word),
     ) -> Result<(KeyValueOptions, Vec<bool>), ParserError> {
         let mut options: Vec<KeyValueOption> = Vec::new();
         let mut names = Vec::new();
@@ -29834,6 +29849,7 @@ impl<'a> Parser<'a> {
                     continue;
                 }
                 Token::Word(w) if !end_words.contains(&w.keyword) => {
+                    visit_name(&w);
                     names.push(w.quote_style.is_some());
                     options.push(self.parse_key_value_option_inner(
                         &w,
@@ -29848,6 +29864,7 @@ impl<'a> Parser<'a> {
                         quote_style: Some('\''),
                         keyword: Keyword::NoKeyword,
                     };
+                    visit_name(&key);
                     options.push(self.parse_key_value_option_inner(
                         &key,
                         optional_equals,
