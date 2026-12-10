@@ -8980,8 +8980,17 @@ fn parse_feature_statement(parser: &mut Parser) -> Option<Result<Statement, Pars
     } else {
         false
     };
-    let network_policy = word_at(object, "NETWORK")
-        && (word_at(object + 1, "POLICY") || word_at(object + 1, "POLICIES"));
+    let network_policy = if word_at(0, "COMMENT") {
+        let on = if word_at(1, "IF") && word_at(2, "EXISTS") {
+            3
+        } else {
+            1
+        };
+        word_at(on, "ON") && word_at(on + 1, "NETWORK") && word_at(on + 2, "POLICY")
+    } else {
+        word_at(object, "NETWORK")
+            && (word_at(object + 1, "POLICY") || word_at(object + 1, "POLICIES"))
+    };
     let cortex = word_at(object, "CORTEX")
         && word_at(object + 1, "SEARCH")
         && (word_at(object + 2, "SERVICE") || word_at(object + 2, "SERVICES"));
