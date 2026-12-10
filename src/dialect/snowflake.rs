@@ -4711,8 +4711,22 @@ fn parse_create_table_clauses(
                 Keyword::STORAGE_SERIALIZATION_POLICY => {
                     parser.expect_token(&Token::Eq)?;
 
-                    builder.storage_serialization_policy =
-                        Some(parse_storage_serialization_policy(parser)?);
+                    if header_only
+                        && builder.iceberg
+                        && !builder.dynamic
+                        && matches!(
+                            &parser.peek_token_ref().token,
+                            Token::SingleQuotedString(value)
+                                | Token::Word(Word { value, quote_style: Some('"'), .. })
+                                if value.eq_ignore_ascii_case("COMPATIBLE")
+                                    || value.eq_ignore_ascii_case("OPTIMIZED")
+                        )
+                    {
+                        parser.next_token();
+                    } else {
+                        builder.storage_serialization_policy =
+                            Some(parse_storage_serialization_policy(parser)?);
+                    }
                 }
                 Keyword::IF if parser.parse_keywords(&[Keyword::NOT, Keyword::EXISTS]) => {
                     builder.if_not_exists = true;
