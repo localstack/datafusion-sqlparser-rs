@@ -456,6 +456,7 @@ pub struct Parser<'a> {
     /// commas) and/or format of parse (e.g. unescaping).
     options: ParserOptions,
     pub(crate) preserve_copy_load_option_groups: bool,
+    semantic_view_clause_validator: Option<SemanticViewClauseValidator>,
     in_copy: bool,
     pub(crate) table_copy_list_grammar: TableCopyListGrammar,
     pub(crate) quoted_body_source: Option<Arc<str>>,
@@ -471,6 +472,7 @@ pub struct Parser<'a> {
     /// `parse_table_factor`. See [`Parser::parse_table_factor`] for the 2^N
     /// pattern this guards.
     failed_derived_table_factor_positions: BTreeSet<usize>,
+    outermost_derived_table_open: Option<usize>,
     /// Cached failures of the speculative `POSITION(<expr> IN <expr>)` arm.
     /// See [`Parser::parse_position_expr`] for the 2^N pattern this guards.
     /// Keyed by state too, since `PRIOR` parses differently in `CONNECT BY`.
@@ -491,6 +493,8 @@ pub struct Parser<'a> {
     match_recognize_definition: bool,
     match_recognize_final: bool,
 }
+
+type SemanticViewClauseValidator = fn(&mut Parser<'_>, bool, bool) -> Result<(), ParserError>;
 
 /// Whether an alias names a select item or a table.
 #[derive(Debug, Clone, Copy)]
@@ -549,6 +553,8 @@ impl<'a> Parser<'a> {
             match_recognize_final: false,
             options: ParserOptions::new().with_trailing_commas(dialect.supports_trailing_commas()),
             preserve_copy_load_option_groups: false,
+            semantic_view_clause_validator: None,
+            outermost_derived_table_open: None,
             in_copy: false,
             table_copy_list_grammar: TableCopyListGrammar::Ordinary,
             quoted_body_source: None,
@@ -623,6 +629,22 @@ impl<'a> Parser<'a> {
     pub fn with_preserved_copy_load_option_groups(mut self) -> Self {
         self.preserve_copy_load_option_groups = true;
         self
+    }
+
+    /// Validate SEMANTIC_VIEW clause boundaries with the next token still unconsumed.
+    /// When set, repeated projections are preserved for validation by the caller.
+    pub fn with_semantic_view_clause_validator(
+        mut self,
+        validator: SemanticViewClauseValidator,
+    ) -> Self {
+        self.semantic_view_clause_validator = Some(validator);
+        self
+    }
+
+    /// Tokens starting with the outermost enclosing derived table's opening parenthesis.
+    pub fn enclosing_derived_table_tokens(&self) -> Option<&[TokenWithSpan]> {
+        self.outermost_derived_table_open
+            .map(|open| &self.tokens[open..])
     }
 
     /// Select the COPY-list grammar when parsing a Snowflake CREATE TABLE surrogate.
@@ -23006,9 +23028,12 @@ impl<'a> Parser<'a> {
         {
             None
         } else {
-            match self.maybe_parse(|parser| parser.parse_derived_table_factor(NotLateral))? {
-                Some(t) => Some(t),
-                None => {
+            match self.try_parse(|parser| parser.parse_derived_table_factor(NotLateral)) {
+                Ok(table) => Some(table),
+                Err(error @ (ParserError::UnexpectedTokens(_) | ParserError::RecursionLimitExceeded)) => {
+                    return Err(error);
+                }
+                Err(_) => {
                     self.failed_derived_table_factor_positions
                         .insert(derived_pos);
                     None
@@ -23029,10 +23054,6 @@ impl<'a> Parser<'a> {
             }
             return Ok(table);
         }
-
-        // A parsing error from `parse_derived_table_factor` indicates that the '(' we've
-        // recently consumed does not start a derived table (cases 1, 2, or 4).
-        // `maybe_parse` will ignore such an error and rewind to be after the opening '('.
 
         // Inside the parentheses we expect to find an (A) table factor
         // followed by some joins or (B) another level of nesting.
@@ -24079,7 +24100,14 @@ impl<'a> Parser<'a> {
         &mut self,
         lateral: IsLateral,
     ) -> Result<TableFactor, ParserError> {
-        let subquery = self.parse_query()?;
+        let previous_open = self.outermost_derived_table_open;
+        self.outermost_derived_table_open = previous_open.or_else(|| {
+            let open = self.get_current_index();
+            (self.token_at(open).token == Token::LParen).then_some(open)
+        });
+        let subquery = self.parse_query();
+        self.outermost_derived_table_open = previous_open;
+        let subquery = subquery?;
         self.expect_token(&Token::RParen)?;
         let alias = self.maybe_parse_table_alias()?;
 
