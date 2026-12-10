@@ -3583,21 +3583,82 @@ pub(crate) fn parse_alter_iceberg_table_properties(
         parser.expect_token(&Token::Eq)?;
     }
     parser.expect_token(&Token::LParen)?;
+    use crate::ast::{IcebergTableProperty, IcebergTablePropertyListDiagnostic as Diagnostic,
+        IcebergTablePropertyListError};
+
+    let empty = parser.peek_token_ref().token == Token::RParen;
+    let mut diagnostic = None;
     let entries = parser.parse_comma_separated(|parser| {
-        let key = parse_single_quoted_string(parser)?;
+        let key = parse_iceberg_property_string(parser, &mut diagnostic, |parser, token| {
+            if empty {
+                return Diagnostic::Empty;
+            }
+            let next = parser.peek_nth_token_ref(1);
+            if !unset && matches!(token, Token::Word(word) if word.keyword == Keyword::NULL)
+                && next.token == Token::Eq
+            {
+                return Diagnostic::UnexpectedEquals(next.clone().into());
+            }
+            let example = if unset { "UNSET TABLE_PROPERTIES ('key')" } else { "'key' = 'value'" };
+            Diagnostic::InvalidLiteral(format!(
+                "property name must be a single-quoted string literal, e.g. {example} -- got {token}."
+            ))
+        })?;
         let value = if unset {
             None
         } else {
             parser.expect_token(&Token::Eq)?;
-            Some(parse_single_quoted_string(parser)?)
+            Some(parse_iceberg_property_string(parser, &mut diagnostic, |_, token| {
+                Diagnostic::InvalidLiteral(format!(
+                    "value for {} must be a single-quoted string literal, e.g. 'key' = 'value' -- got {token}.", key.value
+                ))
+            })?)
         };
-        Ok(crate::ast::IcebergTableProperty { key, value })
-    })?;
+        Ok(IcebergTableProperty { key, value })
+    });
+    let at_end = |parser: &Parser<'_>| {
+        matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon)
+    };
+    let entries = match (entries, diagnostic) {
+        (Err(legacy), Some(managed)) => {
+            let mut depth = 1;
+            while depth > 0 {
+                match parser.next_token().token {
+                    Token::LParen => depth += 1,
+                    Token::RParen => depth -= 1,
+                    Token::EOF | Token::SemiColon => return Err(legacy),
+                    _ => (),
+                }
+            }
+            if !at_end(parser) {
+                return Err(legacy);
+            }
+            return Ok(Some(AlterTableOperation::IcebergTableProperties {
+                unset,
+                entries: Vec::new(),
+                list_error: Some(IcebergTablePropertyListError { legacy: legacy.to_string(), managed }),
+            }));
+        }
+        (entries, _) => entries?,
+    };
     parser.expect_token(&Token::RParen)?;
-    if !matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
+    if !at_end(parser) {
         return parser.expected_ref("end of statement", parser.peek_token_ref());
     }
-    Ok(Some(AlterTableOperation::IcebergTableProperties { unset, entries }))
+    Ok(Some(AlterTableOperation::IcebergTableProperties { unset, entries, list_error: None }))
+}
+
+fn parse_iceberg_property_string(
+    parser: &mut Parser,
+    diagnostic: &mut Option<crate::ast::IcebergTablePropertyListDiagnostic>,
+    managed_error: impl FnOnce(&Parser, &Token) -> crate::ast::IcebergTablePropertyListDiagnostic,
+) -> Result<ValueWithSpan, ParserError> {
+    let token = parser.peek_token_ref();
+    if !matches!(token.token, Token::SingleQuotedString(_)) {
+        *diagnostic = Some(managed_error(parser, &token.token));
+        return parser.expected_ref("single-quoted string", token);
+    }
+    parse_single_quoted_string(parser)
 }
 
 fn parse_single_quoted_string(parser: &mut Parser) -> Result<ValueWithSpan, ParserError> {
