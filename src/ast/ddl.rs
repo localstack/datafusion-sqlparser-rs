@@ -193,6 +193,30 @@ impl fmt::Display for IcebergTableProperty {
     }
 }
 
+/// The diagnostics available for an invalid ALTER ICEBERG TABLE property list.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct IcebergTablePropertyListError {
+    /// The strict string-list parser error.
+    pub legacy: String,
+    /// The diagnostic used for a managed Iceberg table.
+    pub managed: IcebergTablePropertyListDiagnostic,
+}
+
+/// Managed Iceberg property-list diagnostic before source position conversion.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum IcebergTablePropertyListDiagnostic {
+    /// The property list contained no entries.
+    Empty,
+    /// In SET, an unquoted NULL property name followed by `=`.
+    UnexpectedEquals(AttachedToken),
+    /// A name or value that was not a single-quoted literal.
+    InvalidLiteral(String),
+}
+
 /// An `ALTER TABLE` (`Statement::AlterTable`) operation
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -594,6 +618,8 @@ pub enum AlterTableOperation {
         unset: bool,
         /// Entries in SQL order.
         entries: Vec<IcebergTableProperty>,
+        /// Rejection whose diagnostic depends on the resolved target kind.
+        list_error: Option<IcebergTablePropertyListError>,
     },
     /// `SET LOGGED`
     ///
@@ -1358,7 +1384,7 @@ impl fmt::Display for AlterTableOperation {
             AlterTableOperation::SetLogged => {
                 write!(f, "SET LOGGED")
             }
-            AlterTableOperation::IcebergTableProperties { unset, entries } => {
+            AlterTableOperation::IcebergTableProperties { unset, entries, .. } => {
                 let prefix = if *unset { "UNSET TABLE_PROPERTIES" } else { "SET TABLE_PROPERTIES =" };
                 write!(f, "{prefix} ({})", display_comma_separated(entries))
             }
