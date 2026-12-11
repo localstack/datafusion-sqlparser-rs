@@ -7363,6 +7363,8 @@ pub enum Statement {
         from: Option<String>,
         /// Properties in written order (duplicates preserved).
         options: Vec<SqlOption>,
+        /// Inline tag assignments.
+        tags: Vec<Tag>,
     },
     /// ```sql
     /// ALTER STREAMLIT [ IF EXISTS ] <name> RENAME TO <new_name>
@@ -11803,6 +11805,7 @@ impl fmt::Display for Statement {
                 name,
                 from,
                 options,
+                tags,
             } => {
                 write!(
                     f,
@@ -11815,6 +11818,9 @@ impl fmt::Display for Statement {
                 }
                 if !options.is_empty() {
                     write!(f, " {}", display_separated(options, " "))?;
+                }
+                if !tags.is_empty() {
+                    write!(f, " WITH TAG ({})", display_comma_separated(tags))?;
                 }
                 Ok(())
             }
