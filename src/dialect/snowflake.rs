@@ -7396,6 +7396,15 @@ fn parse_alter_object_set_tags(
 ) -> Result<Statement, ParserError> {
     let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
     let object_name = parser.parse_object_name(false)?;
+    parse_alter_tag_actions(parser, object_type, if_exists, object_name)
+}
+
+fn parse_alter_tag_actions(
+    parser: &mut Parser,
+    object_type: ObjectType,
+    if_exists: bool,
+    object_name: ObjectName,
+) -> Result<Statement, ParserError> {
     let unset = matches!(
         parser.expect_one_of_keywords(&[Keyword::SET, Keyword::UNSET])?,
         Keyword::UNSET
@@ -10400,21 +10409,43 @@ fn parse_create_streamlit(or_replace: bool, parser: &mut Parser) -> Result<State
     } else {
         None
     };
-    let options = parse_streamlit_options(parser)?;
+    let options = parse_streamlit_options_until(parser, |parser| {
+        (parser.peek_keyword(Keyword::TAG) && parser.peek_nth_token_ref(1).token == Token::LParen)
+            || (parser.peek_keyword(Keyword::WITH)
+                && matches!(&parser.peek_nth_token_ref(1).token, Token::Word(word) if word.keyword == Keyword::TAG))
+    })?;
+    let tags = if parser.parse_keywords(&[Keyword::WITH, Keyword::TAG])
+        || parser.parse_keyword(Keyword::TAG)
+    {
+        parser.expect_token(&Token::LParen)?;
+        let tags = parser.parse_comma_separated(Parser::parse_tag)?;
+        parser.expect_token(&Token::RParen)?;
+        tags
+    } else {
+        Vec::new()
+    };
     Ok(Statement::CreateStreamlit {
         or_replace,
         if_not_exists,
         name,
         from,
         options,
+        tags,
     })
 }
 
 /// Parse a run of Streamlit `<property> = <value>` pairs. A value is an
 /// expression or a parenthesised, possibly empty, list.
 fn parse_streamlit_options(parser: &mut Parser) -> Result<Vec<SqlOption>, ParserError> {
+    parse_streamlit_options_until(parser, |_| false)
+}
+
+fn parse_streamlit_options_until(
+    parser: &mut Parser,
+    end: impl Fn(&Parser) -> bool,
+) -> Result<Vec<SqlOption>, ParserError> {
     let mut options = Vec::new();
-    while matches!(parser.peek_token_ref().token, Token::Word(_)) {
+    while matches!(parser.peek_token_ref().token, Token::Word(_)) && !end(parser) {
         let key = parser.parse_identifier()?;
         parser.expect_token(&Token::Eq)?;
         let value = if parser.consume_token(&Token::LParen) {
@@ -10448,6 +10479,11 @@ fn parse_bare_word(parser: &mut Parser, word: &str) -> bool {
 fn parse_alter_streamlit(parser: &mut Parser) -> Result<Statement, ParserError> {
     let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
     let name = parser.parse_object_name(false)?;
+    if (parser.peek_keyword(Keyword::SET) || parser.peek_keyword(Keyword::UNSET))
+        && matches!(&parser.peek_nth_token_ref(1).token, Token::Word(word) if word.keyword == Keyword::TAG)
+    {
+        return parse_alter_tag_actions(parser, ObjectType::Streamlit, if_exists, name);
+    }
     let operation = if parser.parse_keyword(Keyword::SET) {
         let options = parse_streamlit_options(parser)?;
         if options.is_empty() {
