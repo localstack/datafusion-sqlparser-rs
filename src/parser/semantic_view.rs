@@ -4,7 +4,7 @@ use alloc::{format, string::ToString, vec::Vec};
 use crate::{
     ast::{Expr, ExprWithAlias, SemanticViewQueryClause, TableFactor},
     keywords::Keyword,
-    tokenizer::Token,
+    tokenizer::{Token, TokenWithSpan},
 };
 
 use super::{Parser, ParserError};
@@ -38,7 +38,7 @@ impl Parser<'_> {
                 break;
             }
             if self.parse_keyword(Keyword::DIMENSIONS) {
-                let items = self.parse_comma_separated(Parser::parse_semantic_view_element)?;
+                let items = self.parse_semantic_view_projection()?;
                 let clause = SemanticViewQueryClause::Dimensions(items);
                 if self.semantic_view_clause_validator.is_none() && seen(&clauses, &clause) {
                     return Err(ParserError::ParserError(
@@ -47,7 +47,7 @@ impl Parser<'_> {
                 }
                 clauses.push(clause);
             } else if self.parse_keyword(Keyword::METRICS) {
-                let items = self.parse_comma_separated(Parser::parse_semantic_view_element)?;
+                let items = self.parse_semantic_view_projection()?;
                 let clause = SemanticViewQueryClause::Metrics(items);
                 if self.semantic_view_clause_validator.is_none() && seen(&clauses, &clause) {
                     return Err(ParserError::ParserError(
@@ -56,7 +56,7 @@ impl Parser<'_> {
                 }
                 clauses.push(clause);
             } else if self.parse_keyword(Keyword::FACTS) {
-                let items = self.parse_comma_separated(Parser::parse_semantic_view_element)?;
+                let items = self.parse_semantic_view_projection()?;
                 let clause = SemanticViewQueryClause::Facts(items);
                 if self.semantic_view_clause_validator.is_none() && seen(&clauses, &clause) {
                     return Err(ParserError::ParserError(
@@ -95,11 +95,34 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_semantic_view_element(&mut self) -> Result<ExprWithAlias, ParserError> {
+    fn parse_semantic_view_projection(&mut self) -> Result<Vec<ExprWithAlias>, ParserError> {
+        let mut wildcard_alias = None;
+        let items = self.parse_comma_separated(|parser| {
+            parser.parse_semantic_view_element(&mut wildcard_alias)
+        })?;
+        if let (Some(validate), Some(alias)) =
+            (self.semantic_view_wildcard_alias_validator, wildcard_alias)
+        {
+            validate(&alias, self.peek_token_ref())?;
+        }
+        Ok(items)
+    }
+
+    fn parse_semantic_view_element(
+        &mut self,
+        wildcard_alias: &mut Option<TokenWithSpan>,
+    ) -> Result<ExprWithAlias, ParserError> {
         let expr = self.parse_wildcard_expr()?;
+        let is_qualified_wildcard = matches!(expr, Expr::QualifiedWildcard(..));
+        let alias_start = if is_qualified_wildcard && wildcard_alias.is_none() {
+            Some(self.peek_token())
+        } else {
+            None
+        };
         let has_as = self.parse_keyword(Keyword::AS);
         let has_bare_alias = if !has_as
-            && matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_))
+            && (matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_))
+                || (is_qualified_wildcard && self.semantic_view_wildcard_alias_validator.is_some()))
         {
             let [alias, following] = self.peek_tokens_ref();
             matches!(&alias.token, Token::Word(word) if !Self::is_semantic_view_clause(word.keyword))
@@ -109,6 +132,9 @@ impl Parser<'_> {
             false
         };
         let alias = if has_as || has_bare_alias {
+            if alias_start.is_some() {
+                *wildcard_alias = alias_start;
+            }
             Some(self.parse_identifier()?)
         } else {
             None

@@ -4989,14 +4989,15 @@ fn parse_create_table_clauses(
             (Some(_), None, None, None, false)
         );
 
-    // Keep the legacy missing-location error for an unconfigured managed table;
-    // with an external volume, Snowflake assigns the storage location.
+    // Keep the legacy missing-location error for an unconfigured managed table
+    // without a query. CTAS can inherit the configured storage location.
     let external_catalog = builder
         .catalog
         .as_deref()
         .is_some_and(|c| !c.eq_ignore_ascii_case("SNOWFLAKE"));
     if builder.iceberg
         && !builder.dynamic
+        && builder.query.is_none()
         && builder.clone.is_none()
         && builder.like.is_none()
         && builder.base_location.is_none()
