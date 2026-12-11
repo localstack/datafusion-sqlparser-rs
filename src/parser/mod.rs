@@ -457,6 +457,7 @@ pub struct Parser<'a> {
     options: ParserOptions,
     pub(crate) preserve_copy_load_option_groups: bool,
     semantic_view_clause_validator: Option<SemanticViewClauseValidator>,
+    semantic_view_wildcard_alias_validator: Option<SemanticViewWildcardAliasValidator>,
     in_copy: bool,
     pub(crate) table_copy_list_grammar: TableCopyListGrammar,
     pub(crate) quoted_body_source: Option<Arc<str>>,
@@ -495,6 +496,8 @@ pub struct Parser<'a> {
 }
 
 type SemanticViewClauseValidator = fn(&mut Parser<'_>, bool, bool) -> Result<(), ParserError>;
+type SemanticViewWildcardAliasValidator =
+    fn(&TokenWithSpan, &TokenWithSpan) -> Result<(), ParserError>;
 
 /// Whether an alias names a select item or a table.
 #[derive(Debug, Clone, Copy)]
@@ -554,6 +557,7 @@ impl<'a> Parser<'a> {
             options: ParserOptions::new().with_trailing_commas(dialect.supports_trailing_commas()),
             preserve_copy_load_option_groups: false,
             semantic_view_clause_validator: None,
+            semantic_view_wildcard_alias_validator: None,
             outermost_derived_table_open: None,
             in_copy: false,
             table_copy_list_grammar: TableCopyListGrammar::Ordinary,
@@ -638,6 +642,15 @@ impl<'a> Parser<'a> {
         validator: SemanticViewClauseValidator,
     ) -> Self {
         self.semantic_view_clause_validator = Some(validator);
+        self
+    }
+
+    /// Validate a SEMANTIC_VIEW wildcard alias using its first token and the token after the list.
+    pub fn with_semantic_view_wildcard_alias_validator(
+        mut self,
+        validator: SemanticViewWildcardAliasValidator,
+    ) -> Self {
+        self.semantic_view_wildcard_alias_validator = Some(validator);
         self
     }
 
