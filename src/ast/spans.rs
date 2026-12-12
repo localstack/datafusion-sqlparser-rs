@@ -465,7 +465,7 @@ impl Spanned for Statement {
             Statement::Discard { .. } => Span::empty(),
             Statement::Set(_) => Span::empty(),
             Statement::Unset { .. } => Span::empty(),
-            Statement::ShowFunctions { .. } => Span::empty(),
+            Statement::ShowFunctions { .. } | Statement::ShowRegions { .. } => Span::empty(),
             Statement::ShowClasses { .. } => Span::empty(),
             Statement::ShowTypes { .. } => Span::empty(),
             Statement::ShowVariable { .. } => Span::empty(),

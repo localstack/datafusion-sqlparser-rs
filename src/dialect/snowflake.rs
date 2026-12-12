@@ -178,6 +178,9 @@ impl SnowflakeDialect {
         if parser.parse_keywords(&[Keyword::DEFINE, Keyword::TASK]) {
             return Some(parser.parse_define_task());
         }
+        if let Some(statement) = parse_show_regions(parser) {
+            return Some(statement);
+        }
         if let Some(statement) = parse_feature_statement(parser) {
             return Some(statement);
         }
@@ -10694,6 +10697,45 @@ fn parse_show_indexes(terse: bool, parser: &mut Parser) -> Result<Statement, Par
 fn parse_show_procedures(parser: &mut Parser, user: bool) -> Result<Statement, ParserError> {
     let show_options = parser.parse_show_stmt_options()?;
     Ok(Statement::ShowProcedures { user, show_options })
+}
+
+fn parse_show_regions(parser: &mut Parser) -> Option<Result<Statement, ParserError>> {
+    if !parser.peek_keyword(Keyword::SHOW) {
+        return None;
+    }
+    let terse = matches!(&parser.peek_nth_token_ref(1).token,
+        Token::Word(word) if word.keyword == Keyword::TERSE);
+    let index = if terse { 2 } else { 1 };
+    if !matches!(&parser.peek_nth_token_ref(index).token, Token::Word(word)
+        if word.quote_style.is_none() && word.value.eq_ignore_ascii_case("REGIONS"))
+    {
+        return None;
+    }
+    for _ in 0..=index {
+        parser.advance_token();
+    }
+    Some((|| {
+        let like = parser
+            .parse_keyword(Keyword::LIKE)
+            .then(|| parser.parse_literal_string())
+            .transpose()?;
+        let in_account = parser.parse_keywords(&[Keyword::IN, Keyword::ACCOUNT]);
+        let starts_with = parser.maybe_parse_show_stmt_starts_with()?;
+        let limit = parser.maybe_parse_show_stmt_limit()?;
+        if !matches!(
+            parser.peek_token_ref().token,
+            Token::EOF | Token::SemiColon | Token::RParen | Token::VerticalBarRightAngleBracket
+        ) {
+            return Err(ParserError::UnexpectedTokens(vec![parser.next_token()]));
+        }
+        Ok(Statement::ShowRegions {
+            terse,
+            like,
+            in_account,
+            starts_with,
+            limit,
+        })
+    })())
 }
 
 /// Parse `SHOW WAREHOUSES [LIKE '<pattern>'] [STARTS WITH '<prefix>'] [LIMIT <n> [FROM '<name>']]`

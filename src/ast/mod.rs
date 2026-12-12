@@ -4947,6 +4947,19 @@ pub enum Statement {
         /// The kind of object(s) to discard (ALL, PLANS, etc.).
         object_type: DiscardObject,
     },
+    /// Snowflake `SHOW REGIONS`.
+    ShowRegions {
+        /// Optional `TERSE` modifier.
+        terse: bool,
+        /// Optional `LIKE` pattern.
+        like: Option<String>,
+        /// Whether the command contains `IN ACCOUNT`.
+        in_account: bool,
+        /// Optional `STARTS WITH` value.
+        starts_with: Option<ValueWithSpan>,
+        /// Optional `LIMIT` expression.
+        limit: Option<Expr>,
+    },
     /// `SHOW FUNCTIONS`
     ///
     /// Note: this is a Presto-specific statement.
@@ -9860,6 +9873,28 @@ impl fmt::Display for Statement {
                     terse = if *terse { "TERSE " } else { "" },
                     materialized = if *materialized { "MATERIALIZED " } else { "" }
                 )?;
+                Ok(())
+            }
+            Statement::ShowRegions {
+                terse,
+                like,
+                in_account,
+                starts_with,
+                limit,
+            } => {
+                f.write_str(if *terse { "SHOW TERSE REGIONS" } else { "SHOW REGIONS" })?;
+                if let Some(like) = like {
+                    write!(f, " LIKE '{}'", value::escape_single_quote_string(like))?;
+                }
+                if *in_account {
+                    f.write_str(" IN ACCOUNT")?;
+                }
+                if let Some(starts_with) = starts_with {
+                    write!(f, " STARTS WITH {starts_with}")?;
+                }
+                if let Some(limit) = limit {
+                    write!(f, " LIMIT {limit}")?;
+                }
                 Ok(())
             }
             Statement::ShowFunctions { show_options } => {
