@@ -14879,7 +14879,11 @@ impl fmt::Display for Function {
             write!(f, "{{fn ")?;
         }
 
-        write!(f, "{}{}{}", self.name, self.parameters, self.args)?;
+        #[cfg(feature = "std")]
+        function_locations::write_name(self, f)?;
+        #[cfg(not(feature = "std"))]
+        write!(f, "{}", self.name)?;
+        write!(f, "{}{}", self.parameters, self.args)?;
 
         if !self.within_group.is_empty() {
             write!(
@@ -14919,6 +14923,65 @@ impl fmt::Display for Function {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(feature = "std")]
+/// Out-of-band locations for function names written by the AST formatter.
+pub mod function_locations {
+    use super::{Function, Span};
+    use core::fmt::{self, Write};
+    use std::cell::Cell;
+
+    std::thread_local! {
+        static TRACE: Cell<bool> = const { Cell::new(false) };
+        static PENDING: Cell<Option<Span>> = const { Cell::new(None) };
+    }
+
+    #[derive(Default)]
+    struct Writer {
+        sql: String,
+        calls: Vec<(usize, Span)>,
+    }
+
+    impl Write for Writer {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            if !text.is_empty() {
+                if let Some(span) = PENDING.take() {
+                    self.calls.push((self.sql.len(), span));
+                }
+                self.sql.push_str(text);
+            }
+            Ok(())
+        }
+    }
+
+    /// Render SQL with the byte offset and source name span of each function call.
+    pub fn render(sql: &impl fmt::Display) -> Result<(String, Vec<(usize, Span)>), fmt::Error> {
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                TRACE.set(self.0);
+                PENDING.set(None);
+            }
+        }
+        let _restore = Restore(TRACE.replace(true));
+        let mut writer = Writer::default();
+        write!(writer, "{sql}")?;
+        Ok((writer.sql, writer.calls))
+    }
+
+    pub(super) fn write_name(function: &Function, dest: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if TRACE.get() {
+            PENDING.set(
+                function.name.0.last().and_then(|part| part.as_ident()).map(|ident| ident.span),
+            );
+            let result = write!(dest, "{}", function.name);
+            PENDING.set(None);
+            result
+        } else {
+            write!(dest, "{}", function.name)
+        }
     }
 }
 
