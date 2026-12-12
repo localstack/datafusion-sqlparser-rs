@@ -810,6 +810,7 @@ impl fmt::Display for TokenizerError {
 
 impl core::error::Error for TokenizerError {}
 
+#[derive(Clone)]
 struct State<'a> {
     peekable: Peekable<Chars<'a>>,
     line: u64,
@@ -946,6 +947,8 @@ struct TokenizeQuotedStringSettings {
     /// True if the string uses backslash escaping of special characters
     /// e.g `'abc\ndef\'ghi'
     backslash_escape: bool,
+    recover_invalid_escapes: bool,
+    allow_unterminated: bool,
 }
 
 /// SQL Tokenizer
@@ -1065,6 +1068,8 @@ impl<'a> Tokenizer<'a> {
                 num_quote_chars: NumStringQuoteChars::One,
                 num_opening_quotes_to_consume: 1,
                 backslash_escape: self.dialect.supports_string_literal_backslash_escape(),
+                recover_invalid_escapes: false,
+                allow_unterminated: false,
             },
             |offset, location| locations.push((offset, location)),
         )?;
@@ -1100,8 +1105,28 @@ impl<'a> Tokenizer<'a> {
     pub fn tokenize_with_location_into_buf_with_mapper(
         &mut self,
         buf: &mut Vec<TokenWithSpan>,
-        mut mapper: impl FnMut(TokenWithSpan) -> TokenWithSpan,
+        mapper: impl FnMut(TokenWithSpan) -> TokenWithSpan,
     ) -> Result<(), TokenizerError> {
+        self.tokenize_with_mapper(buf, mapper, false).map(|_| ())
+    }
+
+    /// Scan source tokens without decoding escapes, for redaction only.
+    /// A recoverable error produces a barrier token. An unfinished final
+    /// token is reported by its start location instead.
+    pub fn tokenize_for_redaction(
+        self,
+        buf: &mut Vec<TokenWithSpan>,
+    ) -> Result<Option<Location>, TokenizerError> {
+        self.with_unescape(false)
+            .tokenize_with_mapper(buf, |token| token, true)
+    }
+
+    fn tokenize_with_mapper(
+        &self,
+        buf: &mut Vec<TokenWithSpan>,
+        mut mapper: impl FnMut(TokenWithSpan) -> TokenWithSpan,
+        recover: bool,
+    ) -> Result<Option<Location>, TokenizerError> {
         let mut state = State {
             peekable: self.query.chars().peekable(),
             line: 1,
@@ -1114,11 +1139,25 @@ impl<'a> Tokenizer<'a> {
             .rposition(|t| !matches!(t.token, Token::Whitespace(_)));
         let mut location = state.location();
         let mut copy = CopyStatementTracker::new(self.dialect.supports_copy_from_stdin_data());
-        while let Some(token) = self.next_token(
-            &mut state,
-            buf.last().map(|t| &t.token),
-            prev_non_ws.map(|index| &buf[index].token),
-        )? {
+        loop {
+            let token = match self.next_token(
+                &mut state,
+                buf.last().map(|t| &t.token),
+                prev_non_ws.map(|index| &buf[index].token),
+            ) {
+                Ok(Some(token)) => token,
+                Ok(None) => return Ok(None),
+                Err(_) if recover => {
+                    if state.peek().is_none() {
+                        return Ok(Some(location));
+                    }
+                    if location == state.location() {
+                        state.next();
+                    }
+                    Token::Char('\u{FFFD}')
+                }
+                Err(error) => return Err(error),
+            };
             let span = location.span_to(state.location());
 
             // Capture before tokenizing the rest of the line so both keep their source locations.
@@ -1177,7 +1216,6 @@ impl<'a> Tokenizer<'a> {
             }
             location = state.location();
         }
-        Ok(())
     }
 
     /// Re-tokenize optimizer hints from a multiline comment and add them to the buffer.
@@ -2392,8 +2430,9 @@ impl<'a> Tokenizer<'a> {
                                 return Ok(Token::make_word(&word, None));
                             }
 
+                            *chars = lookahead;
                             return self.tokenizer_error(
-                                lookahead.location(),
+                                chars.location(),
                                 "Unterminated dollar-quoted, expected $",
                             );
                         }
@@ -2578,6 +2617,8 @@ impl<'a> Tokenizer<'a> {
             num_quote_chars,
             num_opening_quotes_to_consume: 0,
             backslash_escape,
+            recover_invalid_escapes: false,
+            allow_unterminated: false,
         };
 
         self.tokenize_quoted_string(chars, settings)
@@ -2599,8 +2640,39 @@ impl<'a> Tokenizer<'a> {
                 num_quote_chars: NumStringQuoteChars::One,
                 num_opening_quotes_to_consume: 1,
                 backslash_escape,
+                recover_invalid_escapes: false,
+                allow_unterminated: false,
             },
         )
+    }
+
+    /// Decode a single-quoted literal for redaction, substituting invalid escapes.
+    /// Locations map decoded characters and the end boundary (delimiter or EOF) to source.
+    pub fn decode_single_quoted_for_redaction(
+        self,
+        allow_unterminated: bool,
+    ) -> Result<(String, Vec<Location>), TokenizerError> {
+        let mut chars = State {
+            peekable: self.query.chars().peekable(),
+            line: 1,
+            col: 1,
+            in_streamlit_location: false,
+        };
+        let backslash_escape = self.dialect.supports_string_literal_backslash_escape();
+        let mut locations = Vec::new();
+        let decoded = self.with_unescape(true).tokenize_quoted_string_with_locations(
+            &mut chars,
+            TokenizeQuotedStringSettings {
+                quote_style: '\'',
+                num_quote_chars: NumStringQuoteChars::One,
+                num_opening_quotes_to_consume: 1,
+                backslash_escape,
+                recover_invalid_escapes: true,
+                allow_unterminated,
+            },
+            |_, location| locations.push(location),
+        )?;
+        Ok((decoded, locations))
     }
 
     /// Reads a quote delimited string expecting `chars.next()` to deliver a quote.
@@ -2740,12 +2812,18 @@ impl<'a> Tokenizer<'a> {
                             // including backslashes. Similarly, with ignore_like_wildcard_escapes,
                             // the backslash is not stripped.
                             s.push(ch);
+                            record_location(s.len(), chars.location());
                             s.push(next);
                             chars.next(); // consume next
                         } else if self.dialect.supports_snowflake_string_literal_escapes() {
                             let escape_loc = chars.location();
                             chars.next(); // consume the escape indicator
-                            s.push(self.unescape_snowflake_escape(next, chars, escape_loc)?);
+                            let decoded = match self.unescape_snowflake_escape(next, chars, escape_loc) {
+                                Ok(decoded) => decoded,
+                                Err(_) if settings.recover_invalid_escapes => '\u{FFFD}',
+                                Err(error) => return Err(error),
+                            };
+                            s.push(decoded);
                         } else {
                             let n = match next {
                                 '0' => '\0',
@@ -2776,7 +2854,12 @@ impl<'a> Tokenizer<'a> {
                 }
             }
         }
-        self.tokenizer_error(error_loc, "Unterminated string literal")
+        if settings.allow_unterminated {
+            record_location(s.len(), chars.location());
+            Ok(s)
+        } else {
+            self.tokenizer_error(error_loc, "Unterminated string literal")
+        }
     }
 
     /// Decode a single Snowflake backslash escape (the backslash and the
@@ -2917,34 +3000,27 @@ impl<'a> Tokenizer<'a> {
     }
 
     /// Consume a trailing `\uhhhh` low surrogate, returning its value when
-    /// present and in range. Consumes greedily on the error path — the caller
-    /// aborts the whole token, so partial consumption is irrelevant.
+    /// present and in range. Leave an unrelated escape for the next iteration.
     fn read_low_surrogate(&self, chars: &mut State) -> Option<u32> {
-        if chars.peek() != Some(&'\\') {
+        let mut candidate = chars.clone();
+        if candidate.next() != Some('\\') || candidate.next() != Some('u') {
             return None;
         }
-        chars.next();
-        if chars.peek() != Some(&'u') {
-            return None;
-        }
-        chars.next();
         let mut digits = String::new();
         while digits.len() < 4 {
-            match chars.peek() {
-                Some(c) if c.is_ascii_hexdigit() => {
-                    if let Some(c) = chars.next() {
-                        digits.push(c);
-                    }
-                }
+            match candidate.next() {
+                Some(c) if c.is_ascii_hexdigit() => digits.push(c),
                 _ => break,
             }
         }
         if digits.len() < 4 {
             return None;
         }
-        u32::from_str_radix(&digits, 16)
+        let low = u32::from_str_radix(&digits, 16)
             .ok()
-            .filter(|low| (0xDC00..=0xDFFF).contains(low))
+            .filter(|low| (0xDC00..=0xDFFF).contains(low))?;
+        *chars = candidate;
+        Some(low)
     }
 
     fn tokenize_multiline_comment(
