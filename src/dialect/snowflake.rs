@@ -309,6 +309,15 @@ impl SnowflakeDialect {
                 if parser.parse_keyword(Keyword::FETCH) {
                     return Ok(Statement::FetchGitRepository { if_exists, name });
                 }
+                if parser.parse_keywords(&[Keyword::RENAME, Keyword::TO]) {
+                    return Ok(Statement::AlterGitRepository {
+                        if_exists,
+                        name,
+                        operation: crate::ast::AlterGitRepositoryOperation::RenameTo(
+                            parser.parse_object_name(false)?,
+                        ),
+                    });
+                }
                 let unset = parser.expect_one_of_keywords(&[Keyword::SET, Keyword::UNSET])?
                     == Keyword::UNSET;
                 let operation = if parser.parse_keyword(Keyword::TAG) {
