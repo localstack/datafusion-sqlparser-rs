@@ -18454,6 +18454,8 @@ impl fmt::Display for AlterExternalVolumeOperation {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 pub enum AlterGitRepositoryOperation {
+    #[doc = "RENAME TO a new name."]
+    RenameTo(ObjectName),
     #[doc = "SET properties."]
     Set(Vec<SqlOption>),
     #[doc = "UNSET properties."]
@@ -18467,6 +18469,7 @@ pub enum AlterGitRepositoryOperation {
 impl fmt::Display for AlterGitRepositoryOperation {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            Self::RenameTo(name) => write!(formatter, "RENAME TO {name}"),
             Self::Set(options) => write!(formatter, "SET {}", display_separated(options, " ")),
             Self::Unset(names) => write!(formatter, "UNSET {}", display_comma_separated(names)),
             Self::SetTags(tags) => write!(formatter, "SET TAG {}", display_comma_separated(tags)),
