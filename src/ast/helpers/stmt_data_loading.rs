@@ -43,6 +43,8 @@ pub struct StageParamsObject {
     pub url: Option<String>,
     /// A stage path relative to a multi-location storage integration.
     pub relative_url: Option<String>,
+    /// Whether `RELATIVE_URL` was explicitly set to SQL NULL.
+    pub relative_url_is_null: bool,
     /// Encryption-related key/value options.
     pub encryption: KeyValueOptions,
     /// Whether an ENCRYPTION clause was present, including an empty bag.
@@ -109,6 +111,8 @@ impl fmt::Display for StageParamsObject {
         }
         if let Some(ref relative_url) = self.relative_url {
             write!(f, " RELATIVE_URL='{}'", escape_single_quote_string(relative_url))?;
+        } else if self.relative_url_is_null {
+            write!(f, " RELATIVE_URL=NULL")?;
         }
         if let Some(ref storage_integration) = self.storage_integration {
             write!(f, " STORAGE_INTEGRATION={storage_integration}")?;
