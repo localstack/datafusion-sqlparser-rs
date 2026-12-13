@@ -5316,7 +5316,11 @@ pub fn parse_create_stage(
         file_format,
         copy_options,
         comment,
-    } = parse_stage_properties(parser, !or_replace && !or_alter && !if_not_exists && !temporary)?;
+    } = parse_stage_properties(
+        parser,
+        !or_replace && !or_alter && !if_not_exists && !temporary,
+        !or_alter && clone.is_none(),
+    )?;
 
     // Trailing `[WITH] TAG (<t> = '<v>' [, ...])`. The property loop above
     // breaks on either keyword, so the clause is naturally trailing-only.
@@ -5369,6 +5373,7 @@ struct StageProperties {
 fn parse_stage_properties(
     parser: &mut Parser,
     preserve_enclosure_quotes: bool,
+    allow_relative_url_null: bool,
 ) -> Result<StageProperties, ParserError> {
     let empty_options = || KeyValueOptions {
         options: vec![],
@@ -5376,6 +5381,7 @@ fn parse_stage_properties(
     };
     let (mut url, mut storage_integration, mut endpoint) = (None, None, None);
     let mut relative_url = None;
+    let mut relative_url_is_null = false;
     let mut use_privatelink_endpoint = None;
     let mut aws_access_point_arn = None;
     let mut undrop_retention = None;
@@ -5396,12 +5402,19 @@ fn parse_stage_properties(
                 Token::SingleQuotedString(word) => Ok(word),
                 _ => parser.expected_ref("a URL statement", parser.peek_token_ref()),
             }?);
-        } else if relative_url.is_none() && parser.parse_keyword(Keyword::RELATIVE_URL) {
+        } else if relative_url.is_none()
+            && !relative_url_is_null
+            && parser.parse_keyword(Keyword::RELATIVE_URL)
+        {
             parser.expect_token(&Token::Eq)?;
-            relative_url = Some(match parser.next_token().token {
-                Token::SingleQuotedString(path) => Ok(path),
-                _ => parser.expected_ref("a relative URL", parser.peek_token_ref()),
-            }?);
+            if allow_relative_url_null && parser.parse_keyword(Keyword::NULL) {
+                relative_url_is_null = true;
+            } else {
+                relative_url = Some(match parser.next_token().token {
+                    Token::SingleQuotedString(path) => Ok(path),
+                    _ => parser.expected_ref("a relative URL", parser.peek_token_ref()),
+                }?);
+            }
         } else if storage_integration.is_none()
             && parser.parse_keyword(Keyword::STORAGE_INTEGRATION)
         {
@@ -5481,6 +5494,7 @@ fn parse_stage_properties(
             undrop_retention,
             url,
             relative_url,
+            relative_url_is_null,
             encryption,
             encryption_specified,
             endpoint,
@@ -5608,7 +5622,7 @@ fn parse_alter_stage(parser: &mut Parser) -> Result<Statement, ParserError> {
             file_format,
             copy_options,
             comment,
-        } = parse_stage_properties(parser, false)?;
+        } = parse_stage_properties(parser, false, false)?;
         AlterStageOperation::Set {
             stage_params,
             directory_table_params,
@@ -5748,6 +5762,7 @@ fn parse_copy_into_body(
         undrop_retention: None,
         url: None,
         relative_url: None,
+        relative_url_is_null: false,
         encryption: KeyValueOptions {
             options: vec![],
             delimiter: KeyValueOptionsDelimiter::Space,
@@ -6125,6 +6140,7 @@ fn parse_copy_files_into_body(parser: &mut Parser) -> Result<Statement, ParserEr
             undrop_retention: None,
             url: None,
             relative_url: None,
+            relative_url_is_null: false,
             encryption: KeyValueOptions {
                 options: vec![],
                 delimiter: KeyValueOptionsDelimiter::Space,
