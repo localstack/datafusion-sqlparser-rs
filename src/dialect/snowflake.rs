@@ -1660,16 +1660,11 @@ impl SnowflakeDialect {
             if parser.parse_keywords(&[Keyword::EXTERNAL, Keyword::ACCESS, Keyword::INTEGRATIONS]) {
                 return Some(parse_show_external_access_integrations(parser));
             }
-            if ["OPENFLOW", "RUNTIME", "INTEGRATIONS"]
-                .iter()
-                .enumerate()
-                .all(|(offset, expected)| {
-                    matches!(&parser.peek_nth_token_ref(offset).token,
-                        Token::Word(word) if word.quote_style.is_none()
-                            && word.value.eq_ignore_ascii_case(expected))
-                })
-            {
+            if peek_unquoted_words(parser, &["OPENFLOW", "RUNTIME", "INTEGRATIONS"]) {
                 return Some(parse_show_openflow_runtime_integrations(parser));
+            }
+            if peek_unquoted_words(parser, &["OPENFLOW", "CONNECTOR", "DEFINITIONS"]) {
+                return Some(parse_show_openflow_connector_definitions(parser));
             }
             if parser.parse_keyword(Keyword::INTEGRATIONS) {
                 // SHOW INTEGRATIONS (family-agnostic)
@@ -11752,22 +11747,58 @@ fn parse_show_external_access_integrations(parser: &mut Parser) -> Result<Statem
     Ok(Statement::ShowExternalAccessIntegrations { filter })
 }
 
+fn peek_unquoted_words(parser: &Parser, words: &[&str]) -> bool {
+    words.iter().enumerate().all(|(offset, expected)| {
+        matches!(&parser.peek_nth_token_ref(offset).token,
+            Token::Word(word) if word.quote_style.is_none()
+                && word.value.eq_ignore_ascii_case(expected))
+    })
+}
+
 fn parse_show_openflow_runtime_integrations(parser: &mut Parser) -> Result<Statement, ParserError> {
     for _ in 0..3 {
         parser.advance_token();
     }
-    let filter = if parser.parse_keyword(Keyword::LIKE) {
-        let operand = parser.next_token();
-        let pattern = match operand.token {
-            Token::SingleQuotedString(pattern) => pattern,
-            Token::DollarQuotedString(pattern) => pattern.value,
-            _ => return Err(ParserError::UnexpectedTokens(vec![operand])),
-        };
-        Some(ShowStatementFilter::Like(pattern))
-    } else {
-        None
-    };
+    let filter = parse_openflow_show_like(parser)?.map(ShowStatementFilter::Like);
     Ok(Statement::ShowOpenflowRuntimeIntegrations { filter })
+}
+
+fn parse_show_openflow_connector_definitions(
+    parser: &mut Parser,
+) -> Result<Statement, ParserError> {
+    for _ in 0..3 {
+        parser.advance_token();
+    }
+    let like = parse_openflow_show_like(parser)?;
+    let starts_with = parser
+        .parse_keywords(&[Keyword::STARTS, Keyword::WITH])
+        .then(|| parse_single_quoted_string(parser))
+        .transpose()?;
+    let limit = parser
+        .parse_keyword(Keyword::LIMIT)
+        .then(|| parser.parse_expr())
+        .transpose()?;
+    let limit_from = (limit.is_some() && parser.parse_keyword(Keyword::FROM))
+        .then(|| parse_single_quoted_string(parser))
+        .transpose()?;
+    Ok(Statement::ShowOpenflowConnectorDefinitions {
+        like,
+        starts_with,
+        limit,
+        limit_from,
+    })
+}
+
+fn parse_openflow_show_like(parser: &mut Parser) -> Result<Option<String>, ParserError> {
+    if !parser.parse_keyword(Keyword::LIKE) {
+        return Ok(None);
+    }
+    let operand = parser.next_token();
+    match operand.token {
+        Token::SingleQuotedString(pattern) => Ok(Some(pattern)),
+        Token::DollarQuotedString(pattern) => Ok(Some(pattern.value)),
+        _ => Err(ParserError::UnexpectedTokens(vec![operand])),
+    }
 }
 
 /// Parse `DESC[RIBE] INTEGRATION <name>` (family-agnostic).
