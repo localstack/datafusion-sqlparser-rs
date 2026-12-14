@@ -20468,6 +20468,16 @@ impl<'a> Parser<'a> {
                             query_id: Box::new(query_id),
                         });
                     }
+                    if describe_alias == DescribeAlias::Describe
+                        && self.parse_keywords(&[Keyword::COMMITTED, Keyword::TASK])
+                    {
+                        return Ok(Statement::DescribeObject {
+                            describe_alias,
+                            object_type: DescribeObjectType::CommittedTask,
+                            object_name: self.parse_object_name(false)?,
+                            table_type: None,
+                        });
+                    }
                     if self.parse_keywords(&[Keyword::DYNAMIC, Keyword::TABLE]) {
                         let object_name = self.parse_object_name(false)?;
                         return Ok(Statement::DescribeObject {
