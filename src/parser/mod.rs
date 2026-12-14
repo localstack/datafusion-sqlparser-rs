@@ -20500,9 +20500,7 @@ impl<'a> Parser<'a> {
                             query_id: Box::new(query_id),
                         });
                     }
-                    if describe_alias == DescribeAlias::Describe
-                        && self.parse_keywords(&[Keyword::COMMITTED, Keyword::TASK])
-                    {
+                    if self.parse_keywords(&[Keyword::COMMITTED, Keyword::TASK]) {
                         return Ok(Statement::DescribeObject {
                             describe_alias,
                             object_type: DescribeObjectType::CommittedTask,
