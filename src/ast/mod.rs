@@ -15798,6 +15798,8 @@ pub enum DescribeObjectType {
     Schema,
     /// `TASK`
     Task,
+    /// `COMMITTED TASK` (Snowflake)
+    CommittedTask,
     /// `STAGE`
     Stage,
     /// `STREAM`
@@ -15829,6 +15831,7 @@ impl fmt::Display for DescribeObjectType {
             DescribeObjectType::Database => "DATABASE",
             DescribeObjectType::Schema => "SCHEMA",
             DescribeObjectType::Task => "TASK",
+            DescribeObjectType::CommittedTask => "COMMITTED TASK",
             DescribeObjectType::Stage => "STAGE",
             DescribeObjectType::Stream => "STREAM",
             DescribeObjectType::Sequence => "SEQUENCE",
