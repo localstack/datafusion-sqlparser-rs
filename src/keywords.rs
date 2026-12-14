@@ -562,6 +562,7 @@ define_keywords!(
     GRANTED,
     GRANTS,
     GRAPH,
+    GRAPHS,
     GRAPHVIZ,
     GRAPH_TABLE,
     GROUP,

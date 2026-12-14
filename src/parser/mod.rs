@@ -22153,6 +22153,8 @@ impl<'a> Parser<'a> {
             Ok(self.parse_show_tables(terse, extended, full, external)?)
         } else if self.parse_keyword(Keyword::TASKS) {
             Ok(self.parse_show_tasks(terse)?)
+        } else if self.parse_keywords(&[Keyword::TASK, Keyword::GRAPHS]) {
+            self.parse_show_task_graphs()
         } else if self.parse_keyword(Keyword::AGENTS) {
             Ok(Statement::ShowAgents {
                 show_options: self.parse_show_stmt_options()?,
@@ -22427,6 +22429,37 @@ impl<'a> Parser<'a> {
             terse,
             root_only,
             show_options,
+        })
+    }
+
+    fn parse_show_task_graphs(&mut self) -> Result<Statement, ParserError> {
+        let filter_position = if self.parse_keyword(Keyword::LIKE) {
+            Some(ShowStatementFilterPosition::Infix(ShowStatementFilter::Like(
+                self.parse_literal_string()?,
+            )))
+        } else {
+            None
+        };
+        let show_in = if self.parse_keyword(Keyword::IN) {
+            let (parent_type, parent_name) =
+                match self.parse_one_of_keywords(&[Keyword::ACCOUNT, Keyword::DATABASE, Keyword::SCHEMA]) {
+                    Some(Keyword::ACCOUNT) => (Some(ShowStatementInParentType::Account), None),
+                    Some(Keyword::DATABASE) => (Some(ShowStatementInParentType::Database), self.maybe_parse(|parser| parser.parse_object_name(false))?),
+                    Some(Keyword::SCHEMA) => (Some(ShowStatementInParentType::Schema), self.maybe_parse(|parser| parser.parse_object_name(false))?),
+                    _ => (None, Some(self.parse_object_name(false)?)),
+                };
+            Some(ShowStatementIn { clause: ShowStatementInClause::IN, parent_type, parent_name })
+        } else {
+            None
+        };
+        Ok(Statement::ShowTaskGraphs {
+            show_options: ShowStatementOptions {
+                filter_position,
+                show_in,
+                starts_with: None,
+                limit: None,
+                limit_from: None,
+            },
         })
     }
 
