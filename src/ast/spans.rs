@@ -616,6 +616,9 @@ impl Spanned for Statement {
             Statement::ExecuteTask { .. } => Span::empty(),
             Statement::ExecuteAlert { .. } => Span::empty(),
             Statement::ShowTasks { .. } | Statement::ShowTaskGraphs { .. } => Span::empty(),
+            Statement::ShowCommittedTasks { database, schema } => {
+                union_spans(database.iter().chain(schema).map(|name| name.span))
+            }
             Statement::ShowStreams { .. } => Span::empty(),
             Statement::CreateExternalVolume { .. } => Span::empty(),
             Statement::AlterExternalVolume { .. } => Span::empty(),
