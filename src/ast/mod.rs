@@ -7917,6 +7917,17 @@ pub enum Statement {
         /// Optional `LIKE` filter.
         filter: Option<ShowStatementFilter>,
     },
+    /// `SHOW OPENFLOW CONNECTOR DEFINITIONS`.
+    ShowOpenflowConnectorDefinitions {
+        /// Optional `LIKE` filter.
+        like: Option<String>,
+        /// Optional `STARTS WITH` prefix.
+        starts_with: Option<ValueWithSpan>,
+        /// Optional `LIMIT` expression.
+        limit: Option<Expr>,
+        /// Optional `FROM` cursor used with `LIMIT`.
+        limit_from: Option<ValueWithSpan>,
+    },
     /// ```sql
     /// ASSERT <condition> [AS <message>]
     /// ```
@@ -12435,6 +12446,27 @@ impl fmt::Display for Statement {
                 write!(f, "SHOW OPENFLOW RUNTIME INTEGRATIONS")?;
                 if let Some(filter) = filter {
                     write!(f, " {filter}")?;
+                }
+                Ok(())
+            }
+            Statement::ShowOpenflowConnectorDefinitions {
+                like,
+                starts_with,
+                limit,
+                limit_from,
+            } => {
+                f.write_str("SHOW OPENFLOW CONNECTOR DEFINITIONS")?;
+                if let Some(like) = like {
+                    write!(f, " LIKE '{}'", value::escape_single_quote_string(like))?;
+                }
+                if let Some(starts_with) = starts_with {
+                    write!(f, " STARTS WITH {starts_with}")?;
+                }
+                if let Some(limit) = limit {
+                    write!(f, " LIMIT {limit}")?;
+                }
+                if let Some(limit_from) = limit_from {
+                    write!(f, " FROM {limit_from}")?;
                 }
                 Ok(())
             }
