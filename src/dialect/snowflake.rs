@@ -10815,6 +10815,22 @@ fn parse_create_catalog_integration(
     or_replace: bool,
     parser: &mut Parser,
 ) -> Result<Statement, ParserError> {
+    let mut retry_legacy = false;
+    let result = parser.try_parse(|parser| {
+        parse_create_catalog_integration_options(or_replace, parser, Some(&mut retry_legacy))
+    });
+    if retry_legacy {
+        parse_create_catalog_integration_options(or_replace, parser, None)
+    } else {
+        result
+    }
+}
+
+fn parse_create_catalog_integration_options(
+    or_replace: bool,
+    parser: &mut Parser,
+    retry_legacy: Option<&mut bool>,
+) -> Result<Statement, ParserError> {
     let if_not_exists = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
     let name = parser.parse_object_name(false)?;
 
@@ -10832,6 +10848,8 @@ fn parse_create_catalog_integration(
     let mut auth_type_location = None;
     let mut first_legacy_error = None;
     let mut first_legacy_auth_error = None;
+    let mut first_public_glue_error = None;
+    let mut first_glue_auth_option = None;
     let mut superseded_incomplete_rest_block = None;
     let mut duplicate_bearer_auth = false;
     let mut superseded_token_exchange_options = false;
@@ -10865,7 +10883,11 @@ fn parse_create_catalog_integration(
             let config = parse_catalog_rest_config(parser)?;
             let missing_uri = config.catalog_uri.is_none();
             if missing_uri {
-                first_legacy_error.get_or_insert("CATALOG_URI is required in REST_CONFIG");
+                let message = "CATALOG_URI is required in REST_CONFIG";
+                first_legacy_error.get_or_insert(message);
+                if !is_public_glue_rest_config(&config) {
+                    first_public_glue_error.get_or_insert(message);
+                }
             }
             if let Some(previous) = rest_config.replace(config) {
                 if !missing_uri && previous.catalog_uri.is_none() {
@@ -10877,13 +10899,18 @@ fn parse_create_catalog_integration(
         } else if parser.parse_keyword(Keyword::REST_AUTHENTICATION) {
             parser.expect_token(&Token::Eq)?;
             parser.expect_token(&Token::LParen)?;
-            let (auth, type_location) = parse_catalog_rest_authentication(parser, &mut secrets)?;
+            let (auth, type_location) = parse_catalog_rest_authentication(
+                parser,
+                &mut secrets,
+                retry_legacy.as_ref().map(|_| &mut first_glue_auth_option),
+            )?;
             auth_type_location = type_location;
             let missing_type = auth.auth_type.is_none();
             if missing_type {
                 let message = "TYPE is required in REST_AUTHENTICATION";
                 first_legacy_error.get_or_insert(message);
                 first_legacy_auth_error.get_or_insert(message);
+                first_public_glue_error.get_or_insert(message);
             }
             let has_bearer = auth.bearer_token.is_some();
             if let Some(previous) = rest_authentication.replace(auth) {
@@ -10922,8 +10949,25 @@ fn parse_create_catalog_integration(
     })();
 
     let is_snowflake_postgres = matches!(catalog_source, Some(CatalogSource::SnowflakePostgres));
+    let is_nested_public_glue = matches!(catalog_source, Some(CatalogSource::Glue))
+        && glue_aws_role_arn.is_none()
+        && glue_catalog_id.is_none()
+        && glue_region.is_none()
+        && rest_config.as_ref().is_some_and(is_public_glue_rest_config)
+        && rest_authentication.as_ref().is_some_and(|auth| {
+            auth.sigv4_iam_role.is_some()
+                && auth.auth_type.as_deref().is_some_and(|kind| kind.eq_ignore_ascii_case("SIGV4"))
+        });
+    if !is_nested_public_glue {
+        if let (Some(retry), Some(option)) = (retry_legacy, first_glue_auth_option) {
+            *retry = true;
+            return parser.expected(")", option);
+        }
+    }
     let first_legacy_error = if is_snowflake_postgres {
         first_legacy_auth_error
+    } else if is_nested_public_glue {
+        first_public_glue_error
     } else {
         first_legacy_error
     };
@@ -11111,6 +11155,7 @@ fn parse_oauth_scope_segment(parser: &mut Parser) -> Result<String, ParserError>
 fn parse_catalog_rest_authentication(
     parser: &mut Parser,
     secrets: &mut Vec<(AttachedToken, String)>,
+    mut first_glue_auth_option: Option<&mut Option<TokenWithSpan>>,
 ) -> Result<(CatalogRestAuthentication, Option<AttachedToken>), ParserError> {
     let mut auth_type: Option<String> = None;
     let mut type_location = None;
@@ -11124,6 +11169,9 @@ fn parse_catalog_rest_authentication(
     let mut aws_secret_access_key: Option<String> = None;
     let mut aws_region: Option<String> = None;
     let mut aws_service: Option<String> = None;
+    let mut sigv4_iam_role = None;
+    let mut sigv4_signing_region = None;
+    let mut sigv4_external_id = None;
 
     loop {
         let _ = parser.consume_token(&Token::Comma);
@@ -11175,6 +11223,17 @@ fn parse_catalog_rest_authentication(
         } else if parser.parse_keyword(Keyword::AWS_SERVICE) {
             parser.expect_token(&Token::Eq)?;
             aws_service = Some(parser.parse_literal_string()?);
+        } else if let Some((option, first)) = glue_auth_option(parser.peek_token_ref())
+            .zip(first_glue_auth_option.as_deref_mut())
+        {
+            first.get_or_insert_with(|| parser.peek_token_ref().clone());
+            parser.next_token();
+            parser.expect_token(&Token::Eq)?;
+            match option {
+                "SIGV4_IAM_ROLE" => sigv4_iam_role = Some(parser.parse_literal_string()?),
+                "SIGV4_SIGNING_REGION" => sigv4_signing_region = Some(parser.parse_literal_string()?),
+                _ => sigv4_external_id = Some(parse_catalog_secret(parser, secrets)?),
+            }
         } else {
             break;
         }
@@ -11192,9 +11251,29 @@ fn parse_catalog_rest_authentication(
         aws_secret_access_key,
         aws_region,
         aws_service,
+        sigv4_iam_role,
+        sigv4_signing_region,
+        sigv4_external_id,
         secret_locations: Vec::new(),
         sensitive_type_location: None,
     }, type_location))
+}
+
+fn is_public_glue_rest_config(config: &CatalogRestConfig) -> bool {
+    config.catalog_api_type.as_deref().is_some_and(|api| api.eq_ignore_ascii_case("AWS_GLUE"))
+        && config.access_delegation_mode.as_deref().is_none_or(|mode| {
+            mode.eq_ignore_ascii_case("EXTERNAL_VOLUME_CREDENTIALS")
+        })
+}
+
+fn glue_auth_option(token: &TokenWithSpan) -> Option<&'static str> {
+    let Token::Word(word) = &token.token else { return None };
+    if word.quote_style.is_some() {
+        return None;
+    }
+    ["SIGV4_IAM_ROLE", "SIGV4_SIGNING_REGION", "SIGV4_EXTERNAL_ID"]
+        .into_iter()
+        .find(|option| word.value.eq_ignore_ascii_case(option))
 }
 
 fn parse_catalog_secret(
