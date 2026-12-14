@@ -22457,6 +22457,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_show_task_graphs(&mut self) -> Result<Statement, ParserError> {
+        let prefix_clause = &[Keyword::STARTS, Keyword::WITH];
         let filter_position = if self.parse_keyword(Keyword::LIKE) {
             Some(ShowStatementFilterPosition::Infix(ShowStatementFilter::Like(
                 self.parse_literal_string()?,
@@ -22465,14 +22466,30 @@ impl<'a> Parser<'a> {
             None
         };
         let show_in = if self.parse_keyword(Keyword::IN) {
+            let optional_parent_name = |parser: &mut Self| {
+                if parser.peek_keywords(prefix_clause) {
+                    Ok(None)
+                } else {
+                    parser.maybe_parse(|parser| parser.parse_object_name(false))
+                }
+            };
             let (parent_type, parent_name) =
                 match self.parse_one_of_keywords(&[Keyword::ACCOUNT, Keyword::DATABASE, Keyword::SCHEMA]) {
                     Some(Keyword::ACCOUNT) => (Some(ShowStatementInParentType::Account), None),
-                    Some(Keyword::DATABASE) => (Some(ShowStatementInParentType::Database), self.maybe_parse(|parser| parser.parse_object_name(false))?),
-                    Some(Keyword::SCHEMA) => (Some(ShowStatementInParentType::Schema), self.maybe_parse(|parser| parser.parse_object_name(false))?),
+                    Some(Keyword::DATABASE) => (Some(ShowStatementInParentType::Database), optional_parent_name(self)?),
+                    Some(Keyword::SCHEMA) => (Some(ShowStatementInParentType::Schema), optional_parent_name(self)?),
                     _ => (None, Some(self.parse_object_name(false)?)),
                 };
             Some(ShowStatementIn { clause: ShowStatementInClause::IN, parent_type, parent_name })
+        } else {
+            None
+        };
+        let starts_with = if self.parse_keywords(prefix_clause) {
+            let operand = self.next_token();
+            let Token::SingleQuotedString(prefix) = operand.token else {
+                return Err(ParserError::UnexpectedTokens(vec![operand]));
+            };
+            Some(Value::SingleQuotedString(prefix).with_span(operand.span))
         } else {
             None
         };
@@ -22480,7 +22497,7 @@ impl<'a> Parser<'a> {
             show_options: ShowStatementOptions {
                 filter_position,
                 show_in,
-                starts_with: None,
+                starts_with,
                 limit: None,
                 limit_from: None,
             },
