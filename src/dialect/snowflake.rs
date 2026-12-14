@@ -2637,7 +2637,23 @@ fn parse_put(parser: &mut Parser) -> Result<Statement, ParserError> {
 }
 
 fn parse_file_staging_command(kw: Keyword, parser: &mut Parser) -> Result<Statement, ParserError> {
-    let stage = parse_snowflake_stage_name(parser)?;
+    let (stage, reference_path) = if matches!(kw, Keyword::LIST | Keyword::LS)
+        && parser.peek_token().token == Token::AtSign
+        && matches!(parser.peek_nth_token(1).token, Token::Word(ref word)
+            if word.quote_style.is_none() && word.value.eq_ignore_ascii_case("REFERENCE"))
+        && parser.peek_nth_token(2).token == Token::LParen
+    {
+        parser.next_token();
+        let reference = parser.parse_relation_name(false)?;
+        let path = if parser.peek_token_no_skip().token == Token::Div {
+            parse_stage_name_identifier(parser)?.value
+        } else {
+            String::new()
+        };
+        (reference, Some(path))
+    } else {
+        (parse_snowflake_stage_name(parser)?, None)
+    };
     let pattern = if parser.parse_keyword(Keyword::PATTERN) {
         parser.expect_token(&Token::Eq)?;
         // `PATTERN = NULL` is accepted and means "no filter", so it carries no
@@ -2651,11 +2667,14 @@ fn parse_file_staging_command(kw: Keyword, parser: &mut Parser) -> Result<Statem
         None
     };
 
+    let command = FileStagingCommand {
+        stage,
+        reference_path,
+        pattern,
+    };
     match kw {
-        Keyword::LIST | Keyword::LS => Ok(Statement::List(FileStagingCommand { stage, pattern })),
-        Keyword::REMOVE | Keyword::RM => {
-            Ok(Statement::Remove(FileStagingCommand { stage, pattern }))
-        }
+        Keyword::LIST | Keyword::LS => Ok(Statement::List(command)),
+        Keyword::REMOVE | Keyword::RM => Ok(Statement::Remove(command)),
         _ => Err(ParserError::ParserError(
             "unexpected stage command, expecting LIST, LS, REMOVE or RM".to_string(),
         )),
@@ -3438,7 +3457,7 @@ fn parse_create_external_function(
 
     expect_external_function_property(parser, "API_INTEGRATION")?;
     parser.expect_token(&Token::Eq)?;
-    let api_integration = parser.parse_object_name(false)?;
+    let api_integration = parser.parse_relation_name(false)?;
 
     let headers = if consume_external_function_property(parser, "HEADERS") {
         parser.expect_token(&Token::Eq)?;
