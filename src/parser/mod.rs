@@ -19431,7 +19431,12 @@ impl<'a> Parser<'a> {
     /// or similar table clause. Currently, this is used only to support unquoted hyphenated identifiers
     /// in this context on BigQuery.
     pub fn parse_object_name(&mut self, in_table_clause: bool) -> Result<ObjectName, ParserError> {
-        self.parse_object_name_inner(in_table_clause, false)
+        self.parse_object_name_inner(in_table_clause, false, false)
+    }
+
+    /// Parse an object name, recognizing an identifier generator only before `(`.
+    pub fn parse_object_name_with_generator_lookahead(&mut self) -> Result<ObjectName, ParserError> {
+        self.parse_object_name_inner(false, false, true)
     }
 
     /// Parse a possibly qualified, possibly quoted identifier, e.g.
@@ -19447,6 +19452,7 @@ impl<'a> Parser<'a> {
         &mut self,
         in_table_clause: bool,
         allow_wildcards: bool,
+        require_generator_paren: bool,
     ) -> Result<ObjectName, ParserError> {
         let mut parts = vec![];
         if dialect_of!(self is BigQueryDialect) && in_table_clause {
@@ -19483,6 +19489,7 @@ impl<'a> Parser<'a> {
                     let part = if self
                         .dialect
                         .is_identifier_generating_function_name(&ident, &parts)
+                        && (!require_generator_paren || self.peek_token_ref().token == Token::LParen)
                     {
                         self.parse_identifier_generator(ident)?
                     } else {
@@ -25053,7 +25060,7 @@ impl<'a> Parser<'a> {
                     None
                 };
                 let objects =
-                    self.parse_comma_separated(|p| p.parse_object_name_inner(false, true));
+                    self.parse_comma_separated(|p| p.parse_object_name_inner(false, true, false));
                 match object_type {
                     Some(Keyword::DATABASE) => Some(GrantObjects::Databases(objects?)),
                     Some(Keyword::SCHEMA) => Some(GrantObjects::Schemas(objects?)),
