@@ -171,13 +171,19 @@ pub struct FileStagingCommand {
     /// The stage to which files are being staged.
     #[cfg_attr(feature = "visitor", visit(with = "visit_relation"))]
     pub stage: ObjectName,
+    /// Path after an application reference used as a stage location.
+    pub reference_path: Option<String>,
     /// Optional file matching `PATTERN` expression.
     pub pattern: Option<String>,
 }
 
 impl fmt::Display for FileStagingCommand {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}", self.stage)?;
+        if let Some(path) = &self.reference_path {
+            write!(f, "@{}{path}", self.stage)?;
+        } else {
+            write!(f, "{}", self.stage)?;
+        }
         if let Some(pattern) = self.pattern.as_ref() {
             write!(f, " PATTERN='{}'", escape_single_quote_string(pattern))?;
         }
