@@ -22477,23 +22477,34 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_show_committed_tasks(&mut self) -> Result<Statement, ParserError> {
-        let mut database = None;
-        let mut schema = None;
-        if self.parse_keyword(Keyword::IN) {
-            if self.parse_keyword(Keyword::DATABASE) {
-                database = Some(self.parse_identifier()?);
-            } else if self.parse_keyword(Keyword::SCHEMA) {
-                database = Some(self.parse_identifier()?);
-                self.expect_token(&Token::Period)?;
-                schema = Some(self.parse_identifier()?);
-            } else {
-                if self.peek_keywords(&[Keyword::TASK, Keyword::GRAPH]) {
-                    self.next_token();
-                }
+        let show_in = if self.parse_keyword(Keyword::IN) {
+            if self.peek_keywords(&[Keyword::TASK, Keyword::GRAPH]) {
+                self.next_token();
+            }
+            if self.peek_keyword(Keyword::GRAPH) {
                 return Err(ParserError::UnexpectedTokens(vec![self.next_token()]));
             }
-        }
-        Ok(Statement::ShowCommittedTasks { database, schema })
+            let parent_type =
+                match self.parse_one_of_keywords(&[Keyword::ACCOUNT, Keyword::DATABASE, Keyword::SCHEMA]) {
+                    Some(Keyword::ACCOUNT) => Some(ShowStatementInParentType::Account),
+                    Some(Keyword::DATABASE) => Some(ShowStatementInParentType::Database),
+                    Some(Keyword::SCHEMA) => Some(ShowStatementInParentType::Schema),
+                    _ => None,
+                };
+            let parent_name = if parent_type.is_some() {
+                self.maybe_parse(|parser| parser.parse_object_name_with_generator_lookahead())?
+            } else {
+                Some(self.parse_object_name_with_generator_lookahead()?)
+            };
+            Some(ShowStatementIn {
+                clause: ShowStatementInClause::IN,
+                parent_type,
+                parent_name,
+            })
+        } else {
+            None
+        };
+        Ok(Statement::ShowCommittedTasks { show_in })
     }
 
     fn parse_show_task_graphs(&mut self) -> Result<Statement, ParserError> {

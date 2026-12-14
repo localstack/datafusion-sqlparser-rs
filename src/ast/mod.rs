@@ -6143,12 +6143,10 @@ pub enum Statement {
         /// Additional options for `SHOW` statements.
         show_options: ShowStatementOptions,
     },
-    /// `SHOW COMMITTED TASKS` with an optional named database or qualified schema.
+    /// `SHOW COMMITTED TASKS` with optional namespace scope.
     ShowCommittedTasks {
-        /// Explicit database scope, or the database of the qualified schema.
-        database: Option<Ident>,
-        /// Explicit schema scope.
-        schema: Option<Ident>,
+        /// Explicit `IN` clause.
+        show_in: Option<ShowStatementIn>,
     },
     /// ```sql
     /// SHOW TASK GRAPHS [LIKE '<pattern>'] [IN { ACCOUNT | DATABASE | SCHEMA }]
@@ -10818,14 +10816,10 @@ impl fmt::Display for Statement {
                 show_options.fmt_with_root_only(f, *root_only)?;
                 Ok(())
             }
-            Statement::ShowCommittedTasks { database, schema } => {
+            Statement::ShowCommittedTasks { show_in } => {
                 write!(f, "SHOW COMMITTED TASKS")?;
-                if let Some(database) = database {
-                    if let Some(schema) = schema {
-                        write!(f, " IN SCHEMA {database}.{schema}")?;
-                    } else {
-                        write!(f, " IN DATABASE {database}")?;
-                    }
+                if let Some(show_in) = show_in {
+                    write!(f, " {show_in}")?;
                 }
                 Ok(())
             }

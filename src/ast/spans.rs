@@ -615,9 +615,10 @@ impl Spanned for Statement {
             Statement::ExecuteTask { .. } => Span::empty(),
             Statement::ExecuteAlert { .. } => Span::empty(),
             Statement::ShowTasks { .. } | Statement::ShowTaskGraphs { .. } => Span::empty(),
-            Statement::ShowCommittedTasks { database, schema } => {
-                union_spans(database.iter().chain(schema).map(|name| name.span))
-            }
+            Statement::ShowCommittedTasks { show_in } => show_in
+                .as_ref()
+                .and_then(|scope| scope.parent_name.as_ref())
+                .map_or_else(Span::empty, Spanned::span),
             Statement::ShowStreams { .. } => Span::empty(),
             Statement::CreateExternalVolume { .. } => Span::empty(),
             Statement::AlterExternalVolume { .. } => Span::empty(),
