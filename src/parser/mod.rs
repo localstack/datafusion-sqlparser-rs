@@ -2430,6 +2430,7 @@ impl<'a> Parser<'a> {
                 if self
                     .dialect
                     .is_identifier_generating_function_name(&ident, &[])
+                    || self.dialect.is_relation_identifier_generating_function_name(&ident)
                 {
                     let checkpoint = self.index;
                     self.expect_token(&Token::LParen)?;
@@ -7348,6 +7349,7 @@ impl<'a> Parser<'a> {
             });
         }
         let mut warehouse: Option<Ident> = None;
+        let mut warehouse_reference = None;
         let mut schedule: Option<String> = None;
         let mut execute_as_user: Option<Ident> = None;
         let mut config: Option<String> = None;
@@ -7391,6 +7393,7 @@ impl<'a> Parser<'a> {
                     if_not_exists,
                     name,
                     warehouse,
+                    warehouse_reference,
                     schedule,
                     execute_as_user,
                     config,
@@ -7417,7 +7420,14 @@ impl<'a> Parser<'a> {
             }
             if self.parse_keyword(Keyword::WAREHOUSE) {
                 self.expect_token(&Token::Eq)?;
-                warehouse = Some(self.parse_identifier()?);
+                if let Some(name) = self.peek_relation_identifier_generator() {
+                    self.next_token();
+                    warehouse_reference = Some(self.parse_identifier_generator(name)?);
+                    warehouse = None;
+                } else {
+                    warehouse = Some(self.parse_identifier()?);
+                    warehouse_reference = None;
+                }
             } else if self.parse_keyword(Keyword::SCHEDULE) {
                 self.expect_token(&Token::Eq)?;
                 schedule = Some(self.parse_literal_string()?);
@@ -16187,7 +16197,7 @@ impl<'a> Parser<'a> {
                 AlterTaskAction::SetFinalize(self.parse_object_name(false)?)
             } else if self.parse_keyword(Keyword::WAREHOUSE) {
                 self.expect_token(&Token::Eq)?;
-                AlterTaskAction::SetWarehouse(self.parse_object_name(false)?)
+                AlterTaskAction::SetWarehouse(self.parse_relation_name(false)?)
             } else if self.parse_keyword(Keyword::USER_TASK_MANAGED_INITIAL_WAREHOUSE_SIZE) {
                 self.expect_token(&Token::Eq)?;
                 AlterTaskAction::SetManagedWarehouseSize(self.parse_literal_string()?)
@@ -17339,7 +17349,22 @@ impl<'a> Parser<'a> {
     /// Parse a `CALL procedure_name(arg1, arg2, ...)`
     /// or `CALL procedure_name` statement
     pub fn parse_call(&mut self) -> Result<Statement, ParserError> {
-        let object_name = self.parse_object_name(false)?;
+        let checkpoint = self.index;
+        let reference = if self.peek_relation_identifier_generator().is_some() {
+            let reference = self.parse_relation_name(false)?;
+            if self.peek_token_ref().token == Token::LParen {
+                Some(reference)
+            } else {
+                self.index = checkpoint;
+                None
+            }
+        } else {
+            None
+        };
+        let object_name = match reference {
+            Some(reference) => reference,
+            None => self.parse_object_name(false)?,
+        };
         let function = if self.peek_token_ref().token == Token::LParen {
             match self.parse_function(object_name)? {
                 Expr::Function(f) => f,
