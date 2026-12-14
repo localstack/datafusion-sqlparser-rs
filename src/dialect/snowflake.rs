@@ -255,7 +255,7 @@ impl SnowflakeDialect {
         }
 
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::INTEGRATION]) {
-            return Some(parse_alter_storage_integration(parser, true));
+            return Some(parse_alter_bare_integration(parser));
         }
 
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::CATALOG, Keyword::INTEGRATION]) {
@@ -11630,6 +11630,25 @@ fn parse_external_access_allowed_list(
 /// captured by name (with its value discarded) so the UDF can reproduce real
 /// Snowflake's `invalid property` reject. `UNSET` takes a comma-separated list
 /// of property names.
+fn parse_alter_bare_integration(parser: &mut Parser) -> Result<Statement, ParserError> {
+    if let Some(statement) = parser.maybe_parse(|parser| {
+        let statement = parse_alter_external_access_integration(parser)?;
+        if matches!(&statement, Statement::AlterExternalAccessIntegration {
+            allowed_network_rules, unset_options, ..
+        } if allowed_network_rules.is_some()
+            || unset_options.iter().any(|option| option.quote_style.is_none()
+                && option.value.eq_ignore_ascii_case("ALLOWED_NETWORK_RULES")))
+        {
+            Ok(statement)
+        } else {
+            Err(ParserError::ParserError("Expected external access integration property".into()))
+        }
+    })? {
+        return Ok(statement);
+    }
+    parse_alter_storage_integration(parser, true)
+}
+
 fn parse_alter_external_access_integration(parser: &mut Parser) -> Result<Statement, ParserError> {
     let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
     let name = parser.parse_object_name(false)?;
