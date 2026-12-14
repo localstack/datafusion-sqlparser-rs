@@ -1660,6 +1660,9 @@ impl SnowflakeDialect {
             if parser.parse_keywords(&[Keyword::EXTERNAL, Keyword::ACCESS, Keyword::INTEGRATIONS]) {
                 return Some(parse_show_external_access_integrations(parser));
             }
+            if peek_unquoted_words(parser, &["OPENFLOW", "DATA", "PLANE", "INTEGRATIONS"]) {
+                return Some(parse_show_openflow_data_plane_integrations(parser));
+            }
             if peek_unquoted_words(parser, &["OPENFLOW", "RUNTIME", "INTEGRATIONS"]) {
                 return Some(parse_show_openflow_runtime_integrations(parser));
             }
@@ -11761,6 +11764,16 @@ fn parse_show_openflow_runtime_integrations(parser: &mut Parser) -> Result<State
     }
     let filter = parse_openflow_show_like(parser)?.map(ShowStatementFilter::Like);
     Ok(Statement::ShowOpenflowRuntimeIntegrations { filter })
+}
+
+fn parse_show_openflow_data_plane_integrations(
+    parser: &mut Parser,
+) -> Result<Statement, ParserError> {
+    for _ in 0..4 {
+        parser.advance_token();
+    }
+    let filter = parse_openflow_show_like(parser)?.map(ShowStatementFilter::Like);
+    Ok(Statement::ShowOpenflowDataPlaneIntegrations { filter })
 }
 
 fn parse_show_openflow_connector_definitions(
