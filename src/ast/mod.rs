@@ -7924,6 +7924,11 @@ pub enum Statement {
         /// Optional `LIKE` filter.
         filter: Option<ShowStatementFilter>,
     },
+    /// `SHOW OPENFLOW DATA PLANE INTEGRATIONS [LIKE '<pattern>']`
+    ShowOpenflowDataPlaneIntegrations {
+        /// Optional `LIKE` filter.
+        filter: Option<ShowStatementFilter>,
+    },
     /// `SHOW OPENFLOW CONNECTOR DEFINITIONS`.
     ShowOpenflowConnectorDefinitions {
         /// Optional `LIKE` filter.
@@ -12452,8 +12457,14 @@ impl fmt::Display for Statement {
                 }
                 Ok(())
             }
-            Statement::ShowOpenflowRuntimeIntegrations { filter } => {
-                write!(f, "SHOW OPENFLOW RUNTIME INTEGRATIONS")?;
+            Statement::ShowOpenflowRuntimeIntegrations { filter }
+            | Statement::ShowOpenflowDataPlaneIntegrations { filter } => {
+                let family = if matches!(self, Statement::ShowOpenflowRuntimeIntegrations { .. }) {
+                    "RUNTIME"
+                } else {
+                    "DATA PLANE"
+                };
+                write!(f, "SHOW OPENFLOW {family} INTEGRATIONS")?;
                 if let Some(filter) = filter {
                     write!(f, " {filter}")?;
                 }

@@ -776,6 +776,7 @@ impl Spanned for Statement {
             Statement::DescribeIntegration { .. } => Span::empty(),
             Statement::ShowIntegrations { .. } => Span::empty(),
             Statement::ShowOpenflowRuntimeIntegrations { .. }
+            | Statement::ShowOpenflowDataPlaneIntegrations { .. }
             | Statement::ShowOpenflowConnectorDefinitions { .. } => Span::empty(),
             Statement::Assignment { .. } => Span::empty(),
             Statement::Let { .. } => Span::empty(),
