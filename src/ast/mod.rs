@@ -5981,6 +5981,8 @@ pub enum Statement {
         name: ObjectName,
         /// Optional `WAREHOUSE = <ident>` clause.
         warehouse: Option<Ident>,
+        /// Application reference in the `WAREHOUSE` clause.
+        warehouse_reference: Option<ObjectNamePart>,
         /// Optional `SCHEDULE = '<string>'` clause (raw inner string).
         schedule: Option<String>,
         /// Optional task overlap policy.
@@ -10692,6 +10694,7 @@ impl fmt::Display for Statement {
                 if_not_exists,
                 name,
                 warehouse,
+                warehouse_reference,
                 schedule,
                 execute_as_user,
                 config,
@@ -10724,6 +10727,8 @@ impl fmt::Display for Statement {
                 )?;
                 if let Some(wh) = warehouse {
                     write!(f, " WAREHOUSE = {wh}")?;
+                } else if let Some(reference) = warehouse_reference {
+                    write!(f, " WAREHOUSE = {reference}")?;
                 }
                 if let Some(s) = schedule {
                     write!(f, " SCHEDULE = '{s}'")?;
