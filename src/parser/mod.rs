@@ -22160,6 +22160,10 @@ impl<'a> Parser<'a> {
             Ok(self.parse_show_tables(terse, extended, full, external)?)
         } else if self.parse_keyword(Keyword::TASKS) {
             Ok(self.parse_show_tasks(terse)?)
+        } else if !terse && !extended && !full && !session && !global && !external
+            && self.parse_keywords(&[Keyword::COMMITTED, Keyword::TASKS])
+        {
+            self.parse_show_committed_tasks()
         } else if self.parse_keywords(&[Keyword::TASK, Keyword::GRAPHS]) {
             self.parse_show_task_graphs()
         } else if self.parse_keyword(Keyword::AGENTS) {
@@ -22437,6 +22441,26 @@ impl<'a> Parser<'a> {
             root_only,
             show_options,
         })
+    }
+
+    fn parse_show_committed_tasks(&mut self) -> Result<Statement, ParserError> {
+        let mut database = None;
+        let mut schema = None;
+        if self.parse_keyword(Keyword::IN) {
+            if self.parse_keyword(Keyword::DATABASE) {
+                database = Some(self.parse_identifier()?);
+            } else if self.parse_keyword(Keyword::SCHEMA) {
+                database = Some(self.parse_identifier()?);
+                self.expect_token(&Token::Period)?;
+                schema = Some(self.parse_identifier()?);
+            } else {
+                if self.peek_keywords(&[Keyword::TASK, Keyword::GRAPH]) {
+                    self.next_token();
+                }
+                return Err(ParserError::UnexpectedTokens(vec![self.next_token()]));
+            }
+        }
+        Ok(Statement::ShowCommittedTasks { database, schema })
     }
 
     fn parse_show_task_graphs(&mut self) -> Result<Statement, ParserError> {
