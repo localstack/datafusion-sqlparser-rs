@@ -6142,6 +6142,13 @@ pub enum Statement {
         show_options: ShowStatementOptions,
     },
     /// ```sql
+    /// SHOW TASK GRAPHS [LIKE '<pattern>'] [IN { ACCOUNT | DATABASE | SCHEMA }]
+    /// ```
+    ShowTaskGraphs {
+        /// Optional filter and scope.
+        show_options: ShowStatementOptions,
+    },
+    /// ```sql
     /// SHOW [TERSE] STREAMS [LIKE '<pattern>']
     ///     [IN { ACCOUNT | DATABASE <db> | SCHEMA <schema> }]
     /// ```
@@ -10793,6 +10800,9 @@ impl fmt::Display for Statement {
                 )?;
                 show_options.fmt_with_root_only(f, *root_only)?;
                 Ok(())
+            }
+            Statement::ShowTaskGraphs { show_options } => {
+                write!(f, "SHOW TASK GRAPHS{show_options}")
             }
             Statement::ShowStreams {
                 terse,
