@@ -614,7 +614,7 @@ impl Spanned for Statement {
             Statement::AlterSequence { .. } => Span::empty(),
             Statement::ExecuteTask { .. } => Span::empty(),
             Statement::ExecuteAlert { .. } => Span::empty(),
-            Statement::ShowTasks { .. } => Span::empty(),
+            Statement::ShowTasks { .. } | Statement::ShowTaskGraphs { .. } => Span::empty(),
             Statement::ShowStreams { .. } => Span::empty(),
             Statement::CreateExternalVolume { .. } => Span::empty(),
             Statement::AlterExternalVolume { .. } => Span::empty(),
