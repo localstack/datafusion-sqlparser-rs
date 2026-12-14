@@ -19613,6 +19613,12 @@ pub struct CatalogRestAuthentication {
     pub aws_region: Option<String>,
     /// Optional `AWS_SERVICE = '…'`.
     pub aws_service: Option<String>,
+    /// Optional `SIGV4_IAM_ROLE = '…'` for public Glue.
+    pub sigv4_iam_role: Option<String>,
+    /// Optional `SIGV4_SIGNING_REGION = '…'` for public Glue.
+    pub sigv4_signing_region: Option<String>,
+    /// Optional `SIGV4_EXTERNAL_ID = '…'` for public Glue.
+    pub sigv4_external_id: Option<String>,
     /// Secret literal locations across all submitted authentication blocks.
     #[cfg_attr(feature = "serde", serde(skip))]
     pub secret_locations: Vec<AttachedToken>,
@@ -19693,6 +19699,15 @@ impl fmt::Display for CatalogRestAuthentication {
                 " AWS_SERVICE = '{}'",
                 value::escape_single_quote_string(v)
             )?;
+        }
+        for (key, value) in [
+            ("SIGV4_IAM_ROLE", &self.sigv4_iam_role),
+            ("SIGV4_SIGNING_REGION", &self.sigv4_signing_region),
+            ("SIGV4_EXTERNAL_ID", &self.sigv4_external_id),
+        ] {
+            if let Some(value) = value {
+                write!(f, " {key} = '{}'", value::escape_single_quote_string(value))?;
+            }
         }
         Ok(())
     }
