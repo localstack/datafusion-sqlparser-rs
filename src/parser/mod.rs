@@ -22509,6 +22509,13 @@ impl<'a> Parser<'a> {
 
     fn parse_show_task_graphs(&mut self) -> Result<Statement, ParserError> {
         let prefix_clause = &[Keyword::STARTS, Keyword::WITH];
+        let parse_string = |parser: &mut Self| {
+            let operand = parser.next_token();
+            let Token::SingleQuotedString(value) = operand.token else {
+                return Err(ParserError::UnexpectedTokens(vec![operand]));
+            };
+            Ok(Value::SingleQuotedString(value).with_span(operand.span))
+        };
         let filter_position = if self.parse_keyword(Keyword::LIKE) {
             Some(ShowStatementFilterPosition::Infix(ShowStatementFilter::Like(
                 self.parse_literal_string()?,
@@ -22518,7 +22525,14 @@ impl<'a> Parser<'a> {
         };
         let show_in = if self.parse_keyword(Keyword::IN) {
             let optional_parent_name = |parser: &mut Self| {
-                if parser.peek_keywords(prefix_clause) {
+                let limit_clause = parser.peek_keyword(Keyword::LIMIT)
+                    && !matches!(
+                        parser.peek_nth_token_ref(1).token,
+                        Token::EOF | Token::SemiColon | Token::RParen | Token::Period
+                    )
+                    && !parser.peek_keywords(&[Keyword::LIMIT, Keyword::STARTS, Keyword::WITH])
+                    && !parser.peek_keywords(&[Keyword::LIMIT, Keyword::LIMIT]);
+                if parser.peek_keywords(prefix_clause) || limit_clause {
                     Ok(None)
                 } else {
                     parser.maybe_parse(|parser| parser.parse_object_name(false))
@@ -22536,21 +22550,31 @@ impl<'a> Parser<'a> {
             None
         };
         let starts_with = if self.parse_keywords(prefix_clause) {
-            let operand = self.next_token();
-            let Token::SingleQuotedString(prefix) = operand.token else {
-                return Err(ParserError::UnexpectedTokens(vec![operand]));
-            };
-            Some(Value::SingleQuotedString(prefix).with_span(operand.span))
+            Some(parse_string(self)?)
         } else {
             None
+        };
+        let (limit, limit_from) = if self.parse_keyword(Keyword::LIMIT) {
+            if !matches!(&self.peek_token_ref().token, Token::Number(number, false) if number.bytes().all(|byte| byte.is_ascii_digit())) {
+                return Err(ParserError::UnexpectedTokens(vec![self.next_token()]));
+            }
+            let limit = Expr::Value(self.parse_value()?);
+            let cursor = if self.parse_keyword(Keyword::FROM) {
+                Some(parse_string(self)?)
+            } else {
+                None
+            };
+            (Some(limit), cursor)
+        } else {
+            (None, None)
         };
         Ok(Statement::ShowTaskGraphs {
             show_options: ShowStatementOptions {
                 filter_position,
                 show_in,
                 starts_with,
-                limit: None,
-                limit_from: None,
+                limit,
+                limit_from,
             },
         })
     }
