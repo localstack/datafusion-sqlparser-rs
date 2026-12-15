@@ -22504,7 +22504,7 @@ impl<'a> Parser<'a> {
                 Some(ShowStatementInParentType::Graph) | None => {
                     Some(self.parse_object_name_with_generator_lookahead()?)
                 }
-                Some(_) if self.peek_keywords(prefix_clause) => None,
+                Some(_) if self.peek_keywords(prefix_clause) || self.peek_show_limit_after_optional_scope() => None,
                 Some(_) => self
                     .maybe_parse(|parser| parser.parse_object_name_with_generator_lookahead())?,
             };
@@ -22521,7 +22521,24 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        Ok(Statement::ShowCommittedTasks { like, show_in, starts_with })
+        let (limit, limit_from) = if self.parse_keyword(Keyword::LIMIT) {
+            let limit = self.parse_expr()?;
+            let from = if self.parse_keyword(Keyword::FROM) {
+                Some(self.parse_show_single_quoted_string()?)
+            } else {
+                None
+            };
+            (Some(limit), from)
+        } else {
+            (None, None)
+        };
+        Ok(Statement::ShowCommittedTasks {
+            like,
+            show_in,
+            starts_with,
+            limit,
+            limit_from,
+        })
     }
 
     fn parse_show_single_quoted_string(&mut self) -> Result<ValueWithSpan, ParserError> {
@@ -22530,6 +22547,16 @@ impl<'a> Parser<'a> {
             return Err(ParserError::UnexpectedTokens(vec![operand]));
         };
         Ok(Value::SingleQuotedString(value).with_span(operand.span))
+    }
+
+    fn peek_show_limit_after_optional_scope(&mut self) -> bool {
+        self.peek_keyword(Keyword::LIMIT)
+            && !matches!(
+                self.peek_nth_token_ref(1).token,
+                Token::EOF | Token::SemiColon | Token::RParen | Token::Period
+            )
+            && !self.peek_keywords(&[Keyword::LIMIT, Keyword::STARTS, Keyword::WITH])
+            && !self.peek_keywords(&[Keyword::LIMIT, Keyword::LIMIT])
     }
 
     fn parse_show_task_graphs(&mut self) -> Result<Statement, ParserError> {
@@ -22543,14 +22570,7 @@ impl<'a> Parser<'a> {
         };
         let show_in = if self.parse_keyword(Keyword::IN) {
             let optional_parent_name = |parser: &mut Self| {
-                let limit_clause = parser.peek_keyword(Keyword::LIMIT)
-                    && !matches!(
-                        parser.peek_nth_token_ref(1).token,
-                        Token::EOF | Token::SemiColon | Token::RParen | Token::Period
-                    )
-                    && !parser.peek_keywords(&[Keyword::LIMIT, Keyword::STARTS, Keyword::WITH])
-                    && !parser.peek_keywords(&[Keyword::LIMIT, Keyword::LIMIT]);
-                if parser.peek_keywords(prefix_clause) || limit_clause {
+                if parser.peek_keywords(prefix_clause) || parser.peek_show_limit_after_optional_scope() {
                     Ok(None)
                 } else {
                     parser.maybe_parse(|parser| parser.parse_object_name(false))

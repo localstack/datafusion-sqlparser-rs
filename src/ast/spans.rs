@@ -615,10 +615,12 @@ impl Spanned for Statement {
             Statement::ExecuteTask { .. } => Span::empty(),
             Statement::ExecuteAlert { .. } => Span::empty(),
             Statement::ShowTasks { .. } | Statement::ShowTaskGraphs { .. } => Span::empty(),
-            Statement::ShowCommittedTasks { like, show_in, starts_with } => union_spans(
+            Statement::ShowCommittedTasks { like, show_in, starts_with, limit, limit_from } => union_spans(
                 like.iter().map(|value| value.span)
                     .chain(show_in.iter().filter_map(|scope| scope.parent_name.as_ref()).map(Spanned::span))
-                    .chain(starts_with.iter().map(|value| value.span)),
+                    .chain(starts_with.iter().map(|value| value.span))
+                    .chain(limit.iter().map(Spanned::span))
+                    .chain(limit_from.iter().map(|value| value.span)),
             ),
             Statement::ShowStreams { .. } => Span::empty(),
             Statement::CreateExternalVolume { .. } => Span::empty(),
