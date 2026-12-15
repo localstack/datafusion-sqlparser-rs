@@ -7944,6 +7944,11 @@ pub enum Statement {
         /// Optional `LIKE` filter.
         filter: Option<ShowStatementFilter>,
     },
+    /// `SHOW CORTEX BASE MODELS`.
+    ShowCortexBaseModels {
+        /// Scope, filters and paging.
+        show_options: ShowStatementOptions,
+    },
     /// `SHOW OPENFLOW CONNECTOR DEFINITIONS`.
     ShowOpenflowConnectorDefinitions {
         /// Optional `LIKE` filter.
@@ -12512,6 +12517,9 @@ impl fmt::Display for Statement {
                     write!(f, " {filter}")?;
                 }
                 Ok(())
+            }
+            Statement::ShowCortexBaseModels { show_options } => {
+                write!(f, "SHOW CORTEX BASE MODELS{show_options}")
             }
             Statement::ShowOpenflowConnectorDefinitions {
                 like,
