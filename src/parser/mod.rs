@@ -22477,6 +22477,12 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_show_committed_tasks(&mut self) -> Result<Statement, ParserError> {
+        let prefix_clause = &[Keyword::STARTS, Keyword::WITH];
+        let like = if self.parse_keyword(Keyword::LIKE) {
+            Some(self.parse_show_single_quoted_string()?)
+        } else {
+            None
+        };
         let show_in = if self.parse_keyword(Keyword::IN) {
             if self.peek_keywords(&[Keyword::TASK, Keyword::GRAPH]) {
                 self.next_token();
@@ -22498,6 +22504,7 @@ impl<'a> Parser<'a> {
                 Some(ShowStatementInParentType::Graph) | None => {
                     Some(self.parse_object_name_with_generator_lookahead()?)
                 }
+                Some(_) if self.peek_keywords(prefix_clause) => None,
                 Some(_) => self
                     .maybe_parse(|parser| parser.parse_object_name_with_generator_lookahead())?,
             };
@@ -22509,18 +22516,24 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        Ok(Statement::ShowCommittedTasks { show_in })
+        let starts_with = if self.parse_keywords(prefix_clause) {
+            Some(self.parse_show_single_quoted_string()?)
+        } else {
+            None
+        };
+        Ok(Statement::ShowCommittedTasks { like, show_in, starts_with })
+    }
+
+    fn parse_show_single_quoted_string(&mut self) -> Result<ValueWithSpan, ParserError> {
+        let operand = self.next_token();
+        let Token::SingleQuotedString(value) = operand.token else {
+            return Err(ParserError::UnexpectedTokens(vec![operand]));
+        };
+        Ok(Value::SingleQuotedString(value).with_span(operand.span))
     }
 
     fn parse_show_task_graphs(&mut self) -> Result<Statement, ParserError> {
         let prefix_clause = &[Keyword::STARTS, Keyword::WITH];
-        let parse_string = |parser: &mut Self| {
-            let operand = parser.next_token();
-            let Token::SingleQuotedString(value) = operand.token else {
-                return Err(ParserError::UnexpectedTokens(vec![operand]));
-            };
-            Ok(Value::SingleQuotedString(value).with_span(operand.span))
-        };
         let filter_position = if self.parse_keyword(Keyword::LIKE) {
             Some(ShowStatementFilterPosition::Infix(ShowStatementFilter::Like(
                 self.parse_literal_string()?,
@@ -22555,7 +22568,7 @@ impl<'a> Parser<'a> {
             None
         };
         let starts_with = if self.parse_keywords(prefix_clause) {
-            Some(parse_string(self)?)
+            Some(self.parse_show_single_quoted_string()?)
         } else {
             None
         };
@@ -22565,7 +22578,7 @@ impl<'a> Parser<'a> {
             }
             let limit = Expr::Value(self.parse_value()?);
             let cursor = if self.parse_keyword(Keyword::FROM) {
-                Some(parse_string(self)?)
+                Some(self.parse_show_single_quoted_string()?)
             } else {
                 None
             };

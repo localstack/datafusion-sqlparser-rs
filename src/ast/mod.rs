@@ -6143,10 +6143,14 @@ pub enum Statement {
         /// Additional options for `SHOW` statements.
         show_options: ShowStatementOptions,
     },
-    /// `SHOW COMMITTED TASKS` with optional namespace or graph scope.
+    /// `SHOW COMMITTED TASKS` with optional namespace or graph scope and filters.
     ShowCommittedTasks {
+        /// `LIKE` pattern.
+        like: Option<ValueWithSpan>,
         /// Explicit `IN` clause.
         show_in: Option<ShowStatementIn>,
+        /// `STARTS WITH` prefix.
+        starts_with: Option<ValueWithSpan>,
     },
     /// ```sql
     /// SHOW TASK GRAPHS [LIKE '<pattern>'] [IN { ACCOUNT | DATABASE | SCHEMA }]
@@ -10816,10 +10820,16 @@ impl fmt::Display for Statement {
                 show_options.fmt_with_root_only(f, *root_only)?;
                 Ok(())
             }
-            Statement::ShowCommittedTasks { show_in } => {
+            Statement::ShowCommittedTasks { like, show_in, starts_with } => {
                 write!(f, "SHOW COMMITTED TASKS")?;
+                if let Some(like) = like {
+                    write!(f, " LIKE {like}")?;
+                }
                 if let Some(show_in) = show_in {
                     write!(f, " {show_in}")?;
+                }
+                if let Some(starts_with) = starts_with {
+                    write!(f, " STARTS WITH {starts_with}")?;
                 }
                 Ok(())
             }
