@@ -19690,6 +19690,8 @@ impl<'a> Parser<'a> {
     /// with a digit. Subsequent segments are either must either be valid identifiers or
     /// integers, e.g. foo-123 is allowed, but foo-123a is not.
     ///
+    /// A quoted alias may immediately follow the identifier.
+    ///
     /// [BigQuery-lexical](https://cloud.google.com/bigquery/docs/reference/standard-sql/lexical)
     ///
     /// Return a tuple of the identifier and a boolean indicating it ends with a period.
@@ -19745,11 +19747,16 @@ impl<'a> Parser<'a> {
                         }
                     }
 
-                    // If the last segment was a number, we must check that it's followed by whitespace,
-                    // otherwise foo-123a will be parsed as `foo-123` with the alias `a`.
+                    // An unquoted word or number can extend a trailing number, as in `foo-123a`.
                     if requires_whitespace {
-                        let token = self.next_token();
-                        if !matches!(token.token, Token::EOF | Token::Whitespace(_)) {
+                        let token = self.peek_token_no_skip();
+                        if matches!(
+                            token.token,
+                            Token::Word(Word {
+                                quote_style: None,
+                                ..
+                            }) | Token::Number(_, false)
+                        ) {
                             return self
                                 .expected("whitespace following hyphenated identifier", token);
                         }
@@ -23589,6 +23596,16 @@ impl<'a> Parser<'a> {
         let modifier = if self.parse_keyword(Keyword::TABLESAMPLE) {
             TableSampleModifier::TableSample
         } else if self.parse_keyword(Keyword::SAMPLE) {
+            // When the sample clause precedes the alias, SAMPLE may itself be the
+            // alias, e.g. Oracle's `FROM t sample`
+            if self.dialect.supports_table_sample_before_alias()
+                && self
+                    .dialect
+                    .is_table_factor_alias(false, &Keyword::SAMPLE, self)
+            {
+                self.prev_token();
+                return Ok(None);
+            }
             TableSampleModifier::Sample
         } else {
             return Ok(None);
@@ -27861,6 +27878,11 @@ impl<'a> Parser<'a> {
                 TransactionMode::AccessMode(TransactionAccessMode::ReadOnly)
             } else if self.parse_keywords(&[Keyword::READ, Keyword::WRITE]) {
                 TransactionMode::AccessMode(TransactionAccessMode::ReadWrite)
+            } else if self.parse_keyword(Keyword::DEFERRABLE) {
+                TransactionMode::Deferrable(true)
+            } else if self.parse_keyword(Keyword::NOT) {
+                self.expect_keyword_is(Keyword::DEFERRABLE)?;
+                TransactionMode::Deferrable(false)
             } else if required {
                 self.expected_ref("transaction mode", self.peek_token_ref())?
             } else {
