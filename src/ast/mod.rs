@@ -5928,6 +5928,8 @@ pub enum Statement {
         name: ObjectName,
         /// Source task name.
         source: ObjectName,
+        /// Optional `AT` or `BEFORE` selector.
+        clone_version: Option<TableVersion>,
     },
     /// `CREATE TASK ... AS <statement>`.
     CreateTask {
@@ -10652,12 +10654,19 @@ impl fmt::Display for Statement {
                 if_not_exists,
                 name,
                 source,
-            } => write!(
-                f,
-                "CREATE {}TASK {}{name} CLONE {source}",
-                if *or_replace { "OR REPLACE " } else { "" },
-                if *if_not_exists { "IF NOT EXISTS " } else { "" }
-            ),
+                clone_version,
+            } => {
+                write!(
+                    f,
+                    "CREATE {}TASK {}{name} CLONE {source}",
+                    if *or_replace { "OR REPLACE " } else { "" },
+                    if *if_not_exists { "IF NOT EXISTS " } else { "" }
+                )?;
+                if let Some(version) = clone_version {
+                    write!(f, " {version}")?;
+                }
+                Ok(())
+            }
             Statement::CreateTask {
                 or_replace,
                 or_alter,
