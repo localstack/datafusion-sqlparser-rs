@@ -6143,7 +6143,7 @@ pub enum Statement {
         /// Additional options for `SHOW` statements.
         show_options: ShowStatementOptions,
     },
-    /// `SHOW COMMITTED TASKS` with optional namespace or graph scope and filters.
+    /// `SHOW COMMITTED TASKS` with optional namespace or graph scope, filters and pagination.
     ShowCommittedTasks {
         /// `LIKE` pattern.
         like: Option<ValueWithSpan>,
@@ -6151,6 +6151,10 @@ pub enum Statement {
         show_in: Option<ShowStatementIn>,
         /// `STARTS WITH` prefix.
         starts_with: Option<ValueWithSpan>,
+        /// `LIMIT` row count.
+        limit: Option<Expr>,
+        /// Cursor after `LIMIT ... FROM`.
+        limit_from: Option<ValueWithSpan>,
     },
     /// ```sql
     /// SHOW TASK GRAPHS [LIKE '<pattern>'] [IN { ACCOUNT | DATABASE | SCHEMA }]
@@ -10820,7 +10824,13 @@ impl fmt::Display for Statement {
                 show_options.fmt_with_root_only(f, *root_only)?;
                 Ok(())
             }
-            Statement::ShowCommittedTasks { like, show_in, starts_with } => {
+            Statement::ShowCommittedTasks {
+                like,
+                show_in,
+                starts_with,
+                limit,
+                limit_from,
+            } => {
                 write!(f, "SHOW COMMITTED TASKS")?;
                 if let Some(like) = like {
                     write!(f, " LIKE {like}")?;
@@ -10830,6 +10840,12 @@ impl fmt::Display for Statement {
                 }
                 if let Some(starts_with) = starts_with {
                     write!(f, " STARTS WITH {starts_with}")?;
+                }
+                if let Some(limit) = limit {
+                    write!(f, " LIMIT {limit}")?;
+                    if let Some(limit_from) = limit_from {
+                        write!(f, " FROM {limit_from}")?;
+                    }
                 }
                 Ok(())
             }
