@@ -1669,6 +1669,9 @@ impl SnowflakeDialect {
             if peek_unquoted_words(parser, &["OPENFLOW", "CONNECTOR", "DEFINITIONS"]) {
                 return Some(parse_show_openflow_connector_definitions(parser));
             }
+            if peek_unquoted_words(parser, &["CORTEX", "BASE", "MODELS"]) {
+                return Some(parse_show_cortex_base_models(parser));
+            }
             if parser.parse_keyword(Keyword::INTEGRATIONS) {
                 // SHOW INTEGRATIONS (family-agnostic)
                 return Some(parse_show_integrations(parser));
@@ -11879,7 +11882,7 @@ fn parse_show_openflow_runtime_integrations(parser: &mut Parser) -> Result<State
     for _ in 0..3 {
         parser.advance_token();
     }
-    let filter = parse_openflow_show_like(parser)?.map(ShowStatementFilter::Like);
+    let filter = parse_static_show_like(parser)?.map(ShowStatementFilter::Like);
     Ok(Statement::ShowOpenflowRuntimeIntegrations { filter })
 }
 
@@ -11889,8 +11892,42 @@ fn parse_show_openflow_data_plane_integrations(
     for _ in 0..4 {
         parser.advance_token();
     }
-    let filter = parse_openflow_show_like(parser)?.map(ShowStatementFilter::Like);
+    let filter = parse_static_show_like(parser)?.map(ShowStatementFilter::Like);
     Ok(Statement::ShowOpenflowDataPlaneIntegrations { filter })
+}
+
+fn parse_show_cortex_base_models(parser: &mut Parser) -> Result<Statement, ParserError> {
+    for _ in 0..3 {
+        parser.advance_token();
+    }
+    let filter_position = parse_static_show_like(parser)?
+        .map(ShowStatementFilter::Like)
+        .map(ShowStatementFilterPosition::Infix);
+    let show_in = if parser.peek_keyword(Keyword::IN) {
+        parser.maybe_parse_show_stmt_in()?
+    } else {
+        None
+    };
+    let starts_with = parser
+        .parse_keywords(&[Keyword::STARTS, Keyword::WITH])
+        .then(|| parse_single_quoted_string(parser))
+        .transpose()?;
+    let limit = parser
+        .parse_keyword(Keyword::LIMIT)
+        .then(|| parser.parse_expr())
+        .transpose()?;
+    if parser.peek_keyword(Keyword::IN) {
+        return Err(ParserError::UnexpectedTokens(vec![parser.next_token()]));
+    }
+    Ok(Statement::ShowCortexBaseModels {
+        show_options: ShowStatementOptions {
+            filter_position,
+            show_in,
+            starts_with,
+            limit,
+            limit_from: None,
+        },
+    })
 }
 
 fn parse_show_openflow_connector_definitions(
@@ -11899,7 +11936,7 @@ fn parse_show_openflow_connector_definitions(
     for _ in 0..3 {
         parser.advance_token();
     }
-    let like = parse_openflow_show_like(parser)?;
+    let like = parse_static_show_like(parser)?;
     let starts_with = parser
         .parse_keywords(&[Keyword::STARTS, Keyword::WITH])
         .then(|| parse_single_quoted_string(parser))
@@ -11919,7 +11956,7 @@ fn parse_show_openflow_connector_definitions(
     })
 }
 
-fn parse_openflow_show_like(parser: &mut Parser) -> Result<Option<String>, ParserError> {
+fn parse_static_show_like(parser: &mut Parser) -> Result<Option<String>, ParserError> {
     if !parser.parse_keyword(Keyword::LIKE) {
         return Ok(None);
     }
