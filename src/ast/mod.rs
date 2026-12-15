@@ -6143,7 +6143,7 @@ pub enum Statement {
         /// Additional options for `SHOW` statements.
         show_options: ShowStatementOptions,
     },
-    /// `SHOW COMMITTED TASKS` with optional namespace scope.
+    /// `SHOW COMMITTED TASKS` with optional namespace or graph scope.
     ShowCommittedTasks {
         /// Explicit `IN` clause.
         show_in: Option<ShowStatementIn>,
@@ -18161,6 +18161,8 @@ pub enum ShowStatementInParentType {
     Class,
     /// DATABASE parent type for SHOW statements.
     Database,
+    /// GRAPH parent type for `SHOW COMMITTED TASKS`.
+    Graph,
     /// SCHEMA parent type for SHOW statements.
     Schema,
     /// TABLE parent type for SHOW statements.
@@ -18178,6 +18180,7 @@ impl fmt::Display for ShowStatementInParentType {
             ShowStatementInParentType::Listing => write!(f, "LISTING"),
             ShowStatementInParentType::Class => write!(f, "CLASS"),
             ShowStatementInParentType::Database => write!(f, "DATABASE"),
+            ShowStatementInParentType::Graph => write!(f, "GRAPH"),
             ShowStatementInParentType::Schema => write!(f, "SCHEMA"),
             ShowStatementInParentType::Table => write!(f, "TABLE"),
             ShowStatementInParentType::View => write!(f, "VIEW"),
