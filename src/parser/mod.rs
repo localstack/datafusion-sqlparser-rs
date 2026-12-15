@@ -7350,11 +7350,19 @@ impl<'a> Parser<'a> {
                 return self.expected("AS", self.peek_token());
             }
             let source = self.parse_object_name(false)?;
+            let clone_version = if !define
+                && (self.peek_keyword(Keyword::AT) || self.peek_keyword(Keyword::BEFORE))
+            {
+                Some(self.parse_container_clone_version()?)
+            } else {
+                None
+            };
             return Ok(Statement::CreateTaskClone {
                 or_replace,
                 if_not_exists,
                 name,
                 source,
+                clone_version,
             });
         }
         let mut warehouse: Option<Ident> = None;
@@ -24166,7 +24174,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    #[doc = "Parse a container clone anchor without consuming subsequent clone modifiers."]
+    #[doc = "Parse a clone anchor without consuming subsequent clone modifiers."]
     pub fn parse_container_clone_version(&mut self) -> Result<TableVersion, ParserError> {
         let name = self.parse_object_name(true)?;
         self.expect_token(&Token::LParen)?;
