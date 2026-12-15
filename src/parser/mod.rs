@@ -22473,21 +22473,26 @@ impl<'a> Parser<'a> {
         let show_in = if self.parse_keyword(Keyword::IN) {
             if self.peek_keywords(&[Keyword::TASK, Keyword::GRAPH]) {
                 self.next_token();
-            }
-            if self.peek_keyword(Keyword::GRAPH) {
                 return Err(ParserError::UnexpectedTokens(vec![self.next_token()]));
             }
-            let parent_type =
-                match self.parse_one_of_keywords(&[Keyword::ACCOUNT, Keyword::DATABASE, Keyword::SCHEMA]) {
-                    Some(Keyword::ACCOUNT) => Some(ShowStatementInParentType::Account),
-                    Some(Keyword::DATABASE) => Some(ShowStatementInParentType::Database),
-                    Some(Keyword::SCHEMA) => Some(ShowStatementInParentType::Schema),
-                    _ => None,
-                };
-            let parent_name = if parent_type.is_some() {
-                self.maybe_parse(|parser| parser.parse_object_name_with_generator_lookahead())?
-            } else {
-                Some(self.parse_object_name_with_generator_lookahead()?)
+            let parent_type = match self.parse_one_of_keywords(&[
+                Keyword::ACCOUNT,
+                Keyword::DATABASE,
+                Keyword::SCHEMA,
+                Keyword::GRAPH,
+            ]) {
+                Some(Keyword::ACCOUNT) => Some(ShowStatementInParentType::Account),
+                Some(Keyword::DATABASE) => Some(ShowStatementInParentType::Database),
+                Some(Keyword::SCHEMA) => Some(ShowStatementInParentType::Schema),
+                Some(Keyword::GRAPH) => Some(ShowStatementInParentType::Graph),
+                _ => None,
+            };
+            let parent_name = match parent_type {
+                Some(ShowStatementInParentType::Graph) | None => {
+                    Some(self.parse_object_name_with_generator_lookahead()?)
+                }
+                Some(_) => self
+                    .maybe_parse(|parser| parser.parse_object_name_with_generator_lookahead())?,
             };
             Some(ShowStatementIn {
                 clause: ShowStatementInClause::IN,
