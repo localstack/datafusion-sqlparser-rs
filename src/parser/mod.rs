@@ -6514,6 +6514,15 @@ impl<'a> Parser<'a> {
             self.parse_create_function(or_alter, or_replace, temporary, true, true)
         } else if self.parse_keywords(&[Keyword::DATA, Keyword::METRIC, Keyword::FUNCTION]) {
             self.parse_create_function(or_alter, or_replace, temporary, false, true)
+        } else if dialect_of!(self is SnowflakeDialect)
+            && !or_alter
+            && !temporary
+            && self.parse_two_word_object("AI", "FUNCTION")
+        {
+            self.next_token();
+            self.next_token();
+            self.parse_postgres_create_function(false, or_replace, false, false, false, true)
+                .map(Into::into)
         } else if self.parse_keyword(Keyword::FUNCTION) {
             self.parse_create_function(or_alter, or_replace, temporary, false, false)
         } else if self.parse_keyword(Keyword::DOMAIN) {
@@ -8176,6 +8185,7 @@ impl<'a> Parser<'a> {
                 temporary,
                 secure,
                 data_metric,
+                false,
             )
             .map(Into::into)
         } else if dialect_of!(self is DuckDbDialect) {
@@ -8202,9 +8212,10 @@ impl<'a> Parser<'a> {
         temporary: bool,
         secure: bool,
         data_metric: bool,
+        ai_function: bool,
     ) -> Result<CreateFunction, ParserError> {
-        let if_not_exists =
-            data_metric && self.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
+        let if_not_exists = (data_metric || ai_function)
+            && self.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
         let name = self.parse_object_name(false)?;
 
         self.expect_token(&Token::LParen)?;
@@ -8364,6 +8375,9 @@ impl<'a> Parser<'a> {
             } else if let Some(statements) = self.maybe_parse_begin_atomic()? {
                 ensure_not_set(&body.function_body, "BEGIN ATOMIC")?;
                 body.function_body = Some(CreateFunctionBody::BeginAtomic(statements));
+            } else if ai_function && self.parse_two_word_object("WITH", "COMMENT") {
+                self.next_token();
+                options.push(self.parse_snowflake_function_property()?);
             } else if dialect_of!(self is SnowflakeDialect | GenericDialect)
                 && self.peek_snowflake_function_property(
                     dialect_of!(self is SnowflakeDialect)
@@ -8389,6 +8403,7 @@ impl<'a> Parser<'a> {
         }
 
         Ok(CreateFunction {
+            ai_function,
             data_metric,
             or_alter,
             or_replace,
@@ -8482,6 +8497,7 @@ impl<'a> Parser<'a> {
         let using = self.parse_optional_create_function_using()?;
 
         Ok(CreateFunction {
+            ai_function: false,
             data_metric: false,
             or_alter: false,
             or_replace,
@@ -8571,6 +8587,7 @@ impl<'a> Parser<'a> {
         };
 
         Ok(CreateFunction {
+            ai_function: false,
             data_metric: false,
             or_alter: false,
             or_replace,
@@ -8671,6 +8688,7 @@ impl<'a> Parser<'a> {
         };
 
         Ok(CreateFunction {
+            ai_function: false,
             data_metric: false,
             or_alter,
             or_replace,
