@@ -6353,6 +6353,9 @@ impl fmt::Display for ExternalFunctionParams {
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 /// CREATE FUNCTION statement
 pub struct CreateFunction {
+    /// True for Snowflake `CREATE AI FUNCTION`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub ai_function: bool,
     /// True for Snowflake `CREATE DATA METRIC FUNCTION`.
     pub data_metric: bool,
     /// True if this is a `CREATE OR ALTER FUNCTION` statement
@@ -6463,7 +6466,7 @@ impl fmt::Display for CreateFunction {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(
             f,
-            "CREATE {or_alter}{or_replace}{temp}{secure}{external}{data_metric}FUNCTION {if_not_exists}{name}",
+            "CREATE {or_alter}{or_replace}{temp}{secure}{external}{data_metric}{ai}FUNCTION {if_not_exists}{name}",
             name = self.name,
             temp = if self.temporary { "TEMPORARY " } else { "" },
             secure = if self.secure { "SECURE " } else { "" },
@@ -6473,6 +6476,7 @@ impl fmt::Display for CreateFunction {
                 ""
             },
             data_metric = if self.data_metric { "DATA METRIC " } else { "" },
+            ai = if self.ai_function { "AI " } else { "" },
             or_alter = if self.or_alter { "OR ALTER " } else { "" },
             or_replace = if self.or_replace { "OR REPLACE " } else { "" },
             if_not_exists = if self.if_not_exists {

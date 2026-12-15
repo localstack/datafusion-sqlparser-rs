@@ -11875,7 +11875,7 @@ fn test_quoted_stage_name_in_expression() {
 
 #[test]
 fn upstream_keywords_remain_snowflake_identifiers() {
-    for name in ["KEEP", "OTHERS", "SIBLINGS"] {
+    for name in ["KEEP", "OTHERS", "SIBLINGS", "AI"] {
         let tokens = Tokenizer::new(&SnowflakeDialect {}, name)
             .tokenize()
             .unwrap();
