@@ -784,7 +784,8 @@ impl Spanned for Statement {
             Statement::ShowIntegrations { .. } => Span::empty(),
             Statement::ShowOpenflowRuntimeIntegrations { .. }
             | Statement::ShowOpenflowDataPlaneIntegrations { .. }
-            | Statement::ShowOpenflowConnectorDefinitions { .. } => Span::empty(),
+            | Statement::ShowOpenflowConnectorDefinitions { .. }
+            | Statement::ShowCortexBaseModels { .. } => Span::empty(),
             Statement::Assignment { .. } => Span::empty(),
             Statement::Let { .. } => Span::empty(),
             Statement::Null => Span::empty(),
