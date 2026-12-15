@@ -3529,6 +3529,7 @@ fn parse_create_external_function(
     let url = parse_single_quoted_string(parser)?;
 
     Ok(CreateFunction {
+        ai_function: false,
         data_metric: false,
         or_alter,
         or_replace,

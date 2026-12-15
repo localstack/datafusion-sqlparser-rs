@@ -1,0 +1,1 @@
+CREATE AI FUNCTION f() RETURNS INT WITH COMMENT = 'example' AS $$ 1 $$;

@@ -2389,6 +2389,7 @@ fn test_bigquery_create_function() {
     assert_eq!(
         stmt,
         Statement::CreateFunction(CreateFunction {
+            ai_function: false,
             data_metric: false,
             or_alter: false,
             or_replace: true,
