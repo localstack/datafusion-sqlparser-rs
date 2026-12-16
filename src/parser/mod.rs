@@ -25944,6 +25944,7 @@ impl<'a> Parser<'a> {
             "AGGREGATION POLICY",
             "AUTHENTICATION POLICY",
             "FEATURE POLICY",
+            "INGRESS POLICY",
             "MAINTENANCE POLICY",
             "MASKING POLICY",
             "MULTI PARTY APPROVAL POLICY",

@@ -1208,6 +1208,28 @@ impl SnowflakeDialect {
             if parser.parse_keywords(&[Keyword::BACKUP, Keyword::POLICY]) {
                 return Some(parse_create_backup_policy(or_replace, or_alter, parser));
             }
+            if !or_alter && parser.parse_keywords(&[Keyword::INGRESS, Keyword::POLICY]) {
+                return Some((|| {
+                    let if_not_exists = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
+                    let name = parser.parse_object_name(false)?;
+                    let mut comment = if parser.parse_keyword(Keyword::COMMENT) {
+                        parser.expect_token(&Token::Eq)?;
+                        Some(parser.parse_literal_string()?)
+                    } else {
+                        None
+                    };
+                    let definition = if parser.parse_keyword(Keyword::AS) {
+                        Some(parser.parse_literal_string()?)
+                    } else {
+                        None
+                    };
+                    if comment.is_none() && definition.is_some() && parser.parse_keyword(Keyword::COMMENT) {
+                        parser.expect_token(&Token::Eq)?;
+                        comment = Some(parser.parse_literal_string()?);
+                    }
+                    Ok(Statement::CreateIngressPolicy { or_replace, if_not_exists, name, comment, definition })
+                })());
+            }
             if parser.parse_keywords(&[Keyword::FEATURE, Keyword::POLICY]) {
                 return Some((|| {
                     let if_not_exists =
