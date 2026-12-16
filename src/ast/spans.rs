@@ -699,6 +699,7 @@ impl Spanned for Statement {
             | Statement::DescribePackagesPolicy { .. }
             | Statement::ShowPackagesPolicies { .. }
             | Statement::CreateFeaturePolicy { .. }
+            | Statement::CreateIngressPolicy { .. }
             | Statement::AlterFeaturePolicy { .. }
             | Statement::DropFeaturePolicy { .. }
             | Statement::DescribeFeaturePolicy { .. }
