@@ -13521,7 +13521,7 @@ fn parse_create_function_cost() {
     let Statement::CreateFunction(create) = stmt else {
         unreachable!()
     };
-    assert_eq!(create.cost, Some(Expr::value(number("2.5"))));
+    assert_eq!(create.cost, Some(Box::new(Expr::value(number("2.5")))));
 
     pg_and_generic().one_statement_parses_to(
         r#"CREATE OR REPLACE FUNCTION pg_catalog.timestamptz(date, time without time zone)
@@ -13637,7 +13637,7 @@ fn parse_create_function_rows() {
     let Statement::CreateFunction(create) = stmt else {
         unreachable!()
     };
-    assert_eq!(create.rows, Some(Expr::value(number("10"))));
+    assert_eq!(create.rows, Some(Box::new(Expr::value(number("10")))));
 
     pg_and_generic().one_statement_parses_to(
         "CREATE FUNCTION f() RETURNS SETOF INT ROWS 10 COST 2 AS 'SELECT 1'",

@@ -5328,7 +5328,7 @@ pub struct CreateTable {
     /// Snowflake `FROM ARCHIVE OF` source, alias and required predicate.
     pub from_archive: Option<Box<TableArchive>>,
     /// Table version (for systems that support versioned tables)
-    pub version: Option<TableVersion>,
+    pub version: Option<Box<TableVersion>>,
     /// For Hive dialect, the table comment is after the column definitions without `=`,
     /// so the `comment` field is optional and different than the comment field in the general options list.
     /// [Hive](https://cwiki.apache.org/confluence/display/Hive/LanguageManual+DDL#LanguageManualDDL-CreateTable)
@@ -6429,11 +6429,11 @@ pub struct CreateFunction {
     /// `COST execution_cost`
     ///
     /// [PostgreSQL](https://www.postgresql.org/docs/current/sql-createfunction.html)
-    pub cost: Option<Expr>,
+    pub cost: Option<Box<Expr>>,
     /// `ROWS result_rows`
     ///
     /// [PostgreSQL](https://www.postgresql.org/docs/current/sql-createfunction.html)
-    pub rows: Option<Expr>,
+    pub rows: Option<Box<Expr>>,
     /// `SUPPORT support_function`
     ///
     /// [PostgreSQL](https://www.postgresql.org/docs/current/sql-createfunction.html)
