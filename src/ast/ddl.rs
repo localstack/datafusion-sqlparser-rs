@@ -5462,10 +5462,14 @@ pub struct CreateTable {
     /// echo the warehouse exactly as written.
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-dynamic-table>
     pub warehouse: Option<String>,
+    /// Quote delimiter for the warehouse identifier, if any.
+    pub warehouse_quote_style: Option<char>,
     /// Snowflake "INITIALIZATION_WAREHOUSE" clause for dynamic tables. Stored
     /// verbatim for the same case-fidelity reason as `warehouse`.
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-dynamic-table>
     pub initialization_warehouse: Option<String>,
+    /// Quote delimiter for the initialization warehouse identifier, if any.
+    pub initialization_warehouse_quote_style: Option<char>,
     /// Snowflake "SCHEDULER" clause for dynamic tables (a quoted string or a
     /// bare keyword such as `DISABLE`); the value is stored verbatim.
     /// <https://docs.snowflake.com/en/sql-reference/sql/create-dynamic-table>
@@ -5955,11 +5959,19 @@ impl fmt::Display for CreateTable {
         }
 
         if let Some(warehouse) = &self.warehouse {
-            write!(f, " WAREHOUSE={warehouse}")?;
+            write!(f, " WAREHOUSE={}", Ident {
+                value: warehouse.clone(),
+                quote_style: self.warehouse_quote_style,
+                span: Span::empty(),
+            })?;
         }
 
         if let Some(initialization_warehouse) = &self.initialization_warehouse {
-            write!(f, " INITIALIZATION_WAREHOUSE={initialization_warehouse}")?;
+            write!(f, " INITIALIZATION_WAREHOUSE={}", Ident {
+                value: initialization_warehouse.clone(),
+                quote_style: self.initialization_warehouse_quote_style,
+                span: Span::empty(),
+            })?;
         }
 
         if let Some(scheduler) = &self.scheduler {
