@@ -8872,6 +8872,13 @@ pub enum AlterFunctionOperation {
         /// The target schema name.
         schema_name: ObjectName,
     },
+    /// `SET INVERSE FUNCTION inverse(args) RELY`.
+    SetInverse {
+        /// The selected inverse overload.
+        inverse: FunctionDesc,
+    },
+    /// `UNSET INVERSE FUNCTION`.
+    UnsetInverse,
     /// `[ NO ] DEPENDS ON EXTENSION extension_name`
     DependsOnExtension {
         /// `true` when `NO DEPENDS ON EXTENSION`.
@@ -8950,6 +8957,10 @@ impl fmt::Display for AlterFunctionOperation {
             AlterFunctionOperation::SetSchema { schema_name } => {
                 write!(f, "SET SCHEMA {schema_name}")
             }
+            AlterFunctionOperation::SetInverse { inverse } => {
+                write!(f, "SET INVERSE FUNCTION {inverse} RELY")
+            }
+            AlterFunctionOperation::UnsetInverse => write!(f, "UNSET INVERSE FUNCTION"),
             AlterFunctionOperation::DependsOnExtension { no, extension_name } => {
                 if *no {
                     write!(f, "NO DEPENDS ON EXTENSION {extension_name}")
