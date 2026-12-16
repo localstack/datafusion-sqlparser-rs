@@ -218,8 +218,12 @@ pub struct CreateTableBuilder {
     pub target_lag: Option<String>,
     /// Optional warehouse name, stored verbatim.
     pub warehouse: Option<String>,
+    /// Quote delimiter for the warehouse identifier, if any.
+    pub warehouse_quote_style: Option<char>,
     /// Optional initialization warehouse name, stored verbatim.
     pub initialization_warehouse: Option<String>,
+    /// Quote delimiter for the initialization warehouse identifier, if any.
+    pub initialization_warehouse_quote_style: Option<char>,
     /// Optional scheduler value (quoted string or bare keyword).
     pub scheduler: Option<String>,
     /// Optional `IMMUTABLE WHERE` predicate text.
@@ -343,7 +347,9 @@ impl CreateTableBuilder {
             table_options: CreateTableOptions::None,
             target_lag: None,
             warehouse: None,
+            warehouse_quote_style: None,
             initialization_warehouse: None,
+            initialization_warehouse_quote_style: None,
             scheduler: None,
             immutable_where: None,
             backfill_from: None,
@@ -699,11 +705,13 @@ impl CreateTableBuilder {
     /// Associate the table with a warehouse name (stored verbatim).
     pub fn warehouse(mut self, warehouse: Option<String>) -> Self {
         self.warehouse = warehouse;
+        self.warehouse_quote_style = None;
         self
     }
     /// Set the initialization warehouse name (stored verbatim).
     pub fn initialization_warehouse(mut self, initialization_warehouse: Option<String>) -> Self {
         self.initialization_warehouse = initialization_warehouse;
+        self.initialization_warehouse_quote_style = None;
         self
     }
     /// Set the scheduler value (quoted string or bare keyword).
@@ -885,7 +893,9 @@ impl CreateTableBuilder {
             table_options: self.table_options,
             target_lag: self.target_lag,
             warehouse: self.warehouse,
+            warehouse_quote_style: self.warehouse_quote_style,
             initialization_warehouse: self.initialization_warehouse,
+            initialization_warehouse_quote_style: self.initialization_warehouse_quote_style,
             scheduler: self.scheduler,
             immutable_where: self.immutable_where,
             backfill_from: self.backfill_from,
@@ -1010,7 +1020,9 @@ impl From<CreateTable> for CreateTableBuilder {
             table_options: table.table_options,
             target_lag: table.target_lag,
             warehouse: table.warehouse,
+            warehouse_quote_style: table.warehouse_quote_style,
             initialization_warehouse: table.initialization_warehouse,
+            initialization_warehouse_quote_style: table.initialization_warehouse_quote_style,
             scheduler: table.scheduler,
             immutable_where: table.immutable_where,
             backfill_from: table.backfill_from,

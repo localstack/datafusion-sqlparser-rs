@@ -4798,6 +4798,7 @@ fn parse_create_table_clauses(
                 Keyword::WAREHOUSE => {
                     parser.expect_token(&Token::Eq)?;
                     let warehouse = parser.parse_identifier()?;
+                    builder.warehouse_quote_style = warehouse.quote_style;
                     builder.warehouse = Some(warehouse.value);
                 }
                 Keyword::INITIALIZATION_WAREHOUSE => {
@@ -4811,9 +4812,11 @@ fn parse_create_table_clauses(
                     } else if builder.interactive && parser.parse_keyword(Keyword::NULL) {
                         None
                     } else {
-                        Some(parser.parse_identifier()?.value)
+                        Some(parser.parse_identifier()?)
                     };
-                    builder.initialization_warehouse = warehouse;
+                    builder.initialization_warehouse_quote_style =
+                        warehouse.as_ref().and_then(|ident| ident.quote_style);
+                    builder.initialization_warehouse = warehouse.map(|ident| ident.value);
                 }
                 Keyword::SCHEDULER => {
                     parser.expect_token(&Token::Eq)?;
