@@ -4881,7 +4881,7 @@ fn parse_create_table_clauses(
                 Keyword::AT | Keyword::BEFORE => {
                     parser.prev_token();
                     let version = parser.maybe_parse_table_version()?;
-                    builder.version = version;
+                    builder.version = version.map(Box::new);
                 }
                 Keyword::REFRESH_MODE => {
                     parser.expect_token(&Token::Eq)?;

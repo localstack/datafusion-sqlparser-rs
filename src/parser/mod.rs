@@ -8427,8 +8427,8 @@ impl<'a> Parser<'a> {
             leakproof: body.leakproof,
             window: body.window.is_some(),
             transform_types: body.transform_types.unwrap_or_default(),
-            cost: body.cost,
-            rows: body.rows,
+            cost: body.cost.map(Box::new),
+            rows: body.rows.map(Box::new),
             support: body.support,
             set_params,
             language: body.language,
@@ -9251,7 +9251,7 @@ impl<'a> Parser<'a> {
             .snapshot(true)
             .if_not_exists(if_not_exists)
             .clone_clause(clone)
-            .version(version)
+            .version(version.map(Box::new))
             .table_options(table_options)
             .build())
     }

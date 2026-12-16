@@ -128,7 +128,7 @@ pub struct CreateTableBuilder {
     /// Snowflake archive restore clause.
     pub from_archive: Option<Box<TableArchive>>,
     /// Optional table version.
-    pub version: Option<TableVersion>,
+    pub version: Option<Box<TableVersion>>,
     /// Optional table comment.
     pub comment: Option<CommentDef>,
     /// Optional `ON COMMIT` behavior.
@@ -507,7 +507,7 @@ impl CreateTableBuilder {
         self
     }
     /// Set table `VERSION`.
-    pub fn version(mut self, version: Option<TableVersion>) -> Self {
+    pub fn version(mut self, version: Option<Box<TableVersion>>) -> Self {
         self.version = version;
         self
     }
