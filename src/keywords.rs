@@ -612,6 +612,7 @@ define_keywords!(
     INDEXED,
     INDEXES,
     INDICATOR,
+    INGRESS,
     INHERIT,
     INHERITS,
     INITCOND,
