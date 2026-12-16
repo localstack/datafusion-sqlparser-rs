@@ -651,6 +651,7 @@ define_keywords!(
     INTERSECTION,
     INTERVAL,
     INTO,
+    INVERSE,
     INVISIBLE,
     INVOKER,
     IO,

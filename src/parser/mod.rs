@@ -15792,6 +15792,26 @@ impl<'a> Parser<'a> {
             AlterFunctionOperation::SetSchema {
                 schema_name: self.parse_object_name(false)?,
             }
+        } else if dialect_of!(self is SnowflakeDialect)
+            && matches!(signature, AlterFunctionSignature::Function(_))
+            && self.parse_keywords(&[Keyword::SET, Keyword::INVERSE, Keyword::FUNCTION])
+        {
+            if self.peek_keyword(Keyword::NULL)
+                || matches!(self.peek_token_ref().token, Token::SingleQuotedString(_))
+            {
+                return self.expected_ref("inverse function name", self.peek_token_ref());
+            }
+            let inverse = self.parse_function_desc()?;
+            if inverse.args.is_none() {
+                return self.expected_ref("(", self.peek_token_ref());
+            }
+            self.expect_keyword(Keyword::RELY)?;
+            AlterFunctionOperation::SetInverse { inverse }
+        } else if dialect_of!(self is SnowflakeDialect)
+            && matches!(signature, AlterFunctionSignature::Function(_))
+            && self.parse_keywords(&[Keyword::UNSET, Keyword::INVERSE, Keyword::FUNCTION])
+        {
+            AlterFunctionOperation::UnsetInverse
         } else if matches!(signature, AlterFunctionSignature::Function(_))
             && self.parse_keyword(Keyword::NO)
         {
