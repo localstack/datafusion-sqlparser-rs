@@ -6831,6 +6831,19 @@ pub enum Statement {
         /// Metadata properties.
         options: KeyValueOptions,
     },
+    /// CREATE [OR REPLACE] INGRESS POLICY [IF NOT EXISTS] <name>
+    CreateIngressPolicy {
+        /// Replace an existing policy.
+        or_replace: bool,
+        /// Succeed if the policy exists.
+        if_not_exists: bool,
+        /// Policy name.
+        name: ObjectName,
+        /// User comment.
+        comment: Option<String>,
+        /// YAML definition.
+        definition: Option<String>,
+    },
     /// ALTER FEATURE POLICY [IF EXISTS] <name> <operation>
     AlterFeaturePolicy {
         /// Succeed if the policy is absent.
@@ -11540,6 +11553,18 @@ impl fmt::Display for Statement {
                     if *if_not_exists { "IF NOT EXISTS " } else { "" })?;
                 if !options.options.is_empty() {
                     write!(f, " {options}")?;
+                }
+                Ok(())
+            }
+            Statement::CreateIngressPolicy { or_replace, if_not_exists, name, comment, definition } => {
+                write!(f, "CREATE {}INGRESS POLICY {}{name}",
+                    if *or_replace { "OR REPLACE " } else { "" },
+                    if *if_not_exists { "IF NOT EXISTS " } else { "" })?;
+                if let Some(comment) = comment {
+                    write!(f, " COMMENT = '{}'", value::escape_single_quote_string(comment))?;
+                }
+                if let Some(definition) = definition {
+                    write!(f, " AS '{}'", value::escape_single_quote_string(definition))?;
                 }
                 Ok(())
             }
