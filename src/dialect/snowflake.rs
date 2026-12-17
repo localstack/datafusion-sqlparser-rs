@@ -39,7 +39,7 @@ use crate::ast::{
     CatalogSource, CatalogSyncNamespaceMode, CatalogTableFormat, ColumnOption, ColumnPolicy,
     ColumnPolicyProperty, ContactEntry, CopyIntoSnowflakeKind, CreateFunction, CreateFunctionBody,
     CreateSemanticView, CreateTable, CreateTableCopyKind, CreateTableLikeKind, DatabaseReplica, DollarQuotedString,
-    DynamicTableStartAt, Expr, ExternalAccessAllowedList, ExternalFunctionCompression, ExternalFunctionHeader,
+    DynamicTableStartAt, Expr, ExternalAccessAllowedList, ExternalAccessHttpRules, ExternalFunctionCompression, ExternalFunctionHeader,
     ExternalFunctionParams, ExternalTablePartitionColumn, ExternalVolumeEncryption,
     ExternalVolumeStorageLocation, FunctionArg, FunctionArgExpr, FunctionBehavior, FunctionCalledOnNull, FunctionReturnType,
     GeneratedAs, Ident, IdentityParameters, IdentityProperty, IdentityPropertyFormatKind,
@@ -11659,6 +11659,7 @@ fn parse_create_external_access_integration(
     let name = parser.parse_object_name(false)?;
 
     let mut allowed_network_rules = None;
+    let mut allowed_http_rules = None;
     let mut allowed_api_authentication_integrations = None;
     let mut allowed_authentication_secrets = None;
     let mut enabled = None;
@@ -11675,6 +11676,11 @@ fn parse_create_external_access_integration(
                 parser.next_token();
                 parser.expect_token(&Token::Eq)?;
                 allowed_network_rules = Some(parse_object_name_paren_list(parser)?);
+            }
+            "ALLOWED_HTTP_RULES" => {
+                parser.next_token();
+                parser.expect_token(&Token::Eq)?;
+                allowed_http_rules = Some(parse_external_access_http_rules(parser)?);
             }
             "ALLOWED_API_AUTHENTICATION_INTEGRATIONS" => {
                 parser.next_token();
@@ -11707,11 +11713,38 @@ fn parse_create_external_access_integration(
         if_not_exists,
         name,
         allowed_network_rules,
+        allowed_http_rules,
         allowed_api_authentication_integrations,
         allowed_authentication_secrets,
         enabled,
         comment,
     })
+}
+
+/// Parse the `ALLOWED_HTTP_RULES` value: the bare `NULL` keyword or a
+/// parenthesised, comma-separated list whose members may each be `NULL`.
+fn parse_external_access_http_rules(
+    parser: &mut Parser,
+) -> Result<ExternalAccessHttpRules, ParserError> {
+    if parser.parse_keywords(&[Keyword::NULL]) {
+        return Ok(ExternalAccessHttpRules::Null);
+    }
+    parser.expect_token(&Token::LParen)?;
+    let mut names = Vec::new();
+    if !parser.consume_token(&Token::RParen) {
+        loop {
+            if parser.parse_keywords(&[Keyword::NULL]) {
+                names.push(None);
+            } else {
+                names.push(Some(parser.parse_object_name(false)?));
+            }
+            if !parser.consume_token(&Token::Comma) {
+                break;
+            }
+        }
+        parser.expect_token(&Token::RParen)?;
+    }
+    Ok(ExternalAccessHttpRules::List(names))
 }
 
 /// Parse a parenthesised, comma-separated list of object names: `( a, b, c )`.
