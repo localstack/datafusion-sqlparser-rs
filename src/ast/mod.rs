@@ -4164,6 +4164,41 @@ impl fmt::Display for ExternalAccessAllowedList {
     }
 }
 
+/// The value of an `ALLOWED_HTTP_RULES` clause of `CREATE EXTERNAL ACCESS
+/// INTEGRATION`: the bare `NULL` keyword, or a parenthesised list whose
+/// members may each be `NULL`. Both forms parse so the emulator can reproduce
+/// Snowflake's diagnostics; no HTTP rule can be named successfully.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum ExternalAccessHttpRules {
+    /// The bare `NULL` keyword.
+    Null,
+    /// A parenthesised list; a `None` member is a `NULL` list entry.
+    List(Vec<Option<ObjectName>>),
+}
+
+impl fmt::Display for ExternalAccessHttpRules {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            ExternalAccessHttpRules::Null => write!(f, "NULL"),
+            ExternalAccessHttpRules::List(names) => {
+                write!(f, "(")?;
+                for (index, name) in names.iter().enumerate() {
+                    if index > 0 {
+                        write!(f, ", ")?;
+                    }
+                    match name {
+                        Some(name) => write!(f, "{name}")?,
+                        None => write!(f, "NULL")?,
+                    }
+                }
+                write!(f, ")")
+            }
+        }
+    }
+}
+
 /// A variable passed to `EXECUTE IMMEDIATE FROM ... USING`.
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -7874,6 +7909,8 @@ pub enum Statement {
         name: ObjectName,
         /// `ALLOWED_NETWORK_RULES = (<rule> [, ...])`, if given.
         allowed_network_rules: Option<Vec<ObjectName>>,
+        /// `ALLOWED_HTTP_RULES = (<rule> [, ...]) | NULL`, if given.
+        allowed_http_rules: Option<ExternalAccessHttpRules>,
         /// `ALLOWED_API_AUTHENTICATION_INTEGRATIONS = (<i> [, ...]) | NONE`.
         allowed_api_authentication_integrations: Option<ExternalAccessAllowedList>,
         /// `ALLOWED_AUTHENTICATION_SECRETS = (<s> [, ...]) | ALL | NONE`.
@@ -12428,6 +12465,7 @@ impl fmt::Display for Statement {
                 if_not_exists,
                 name,
                 allowed_network_rules,
+                allowed_http_rules,
                 allowed_api_authentication_integrations,
                 allowed_authentication_secrets,
                 enabled,
@@ -12445,6 +12483,9 @@ impl fmt::Display for Statement {
                         " ALLOWED_NETWORK_RULES = ({})",
                         display_comma_separated(rules)
                     )?;
+                }
+                if let Some(rules) = allowed_http_rules {
+                    write!(f, " ALLOWED_HTTP_RULES = {rules}")?;
                 }
                 if let Some(list) = allowed_api_authentication_integrations {
                     write!(f, " ALLOWED_API_AUTHENTICATION_INTEGRATIONS = {list}")?;
