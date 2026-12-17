@@ -76,6 +76,7 @@ macro_rules! parser_err {
 mod alter;
 mod merge;
 mod semantic_view;
+pub mod violation_action;
 
 /// Implementation of [`RecursionCounter`].
 ///
