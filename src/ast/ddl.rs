@@ -2669,6 +2669,22 @@ pub enum AlterMaintenancePolicyOperation {
     },
 }
 
+/// An operation in an `ALTER INGRESS POLICY` statement.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum AlterIngressPolicyOperation {
+    /// Update policy properties or replace its definition.
+    Set {
+        /// Authored `SET` properties, if the clause is present.
+        options: Option<KeyValueOptions>,
+        /// Replacement body from the `AS` clause.
+        definition: Option<String>,
+    },
+    /// Properties to clear.
+    Unset(Vec<Ident>),
+}
+
 /// Mutation of a data movement rule's metadata.
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]

@@ -704,6 +704,10 @@ impl Spanned for Statement {
             | Statement::DropFeaturePolicy { .. }
             | Statement::DescribeFeaturePolicy { .. }
             | Statement::ShowFeaturePolicies { .. }
+            | Statement::AlterIngressPolicy { .. }
+            | Statement::DropIngressPolicy { .. }
+            | Statement::DescribeIngressPolicy { .. }
+            | Statement::ShowIngressPolicies { .. }
             | Statement::CreateMaintenancePolicy { .. }
             | Statement::DropMaintenancePolicy { .. }
             | Statement::DescribeMaintenancePolicy { .. }

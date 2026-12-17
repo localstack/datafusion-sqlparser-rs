@@ -71,6 +71,7 @@ pub use self::ddl::{
     AlterDataMovementPolicyOperation, AlterDataMovementRuleOperation, AlterExtension,
     AlterExtensionMember, AlterExtensionOperation, AlterFunction, AlterFunctionAction,
     AlterFunctionOperation, AlterFunctionSignature, AlterGenericOption, AlterIndexOperation,
+    AlterIngressPolicyOperation,
     AlterMaintenancePolicyOperation, AlterMaskingPolicyOperation, AlterNetworkRuleOperation,
     AlterOperator, AlterOperatorClass, AlterOperatorClassOperation, AlterOperatorFamily,
     AlterOperatorFamilyOperation, AlterOperatorOperation, AlterPasswordPolicyOperation,
@@ -6907,6 +6908,30 @@ pub enum Statement {
         /// Attachment target.
         on_entity: Option<ShowFeaturePolicyEntity>,
     },
+    /// ALTER INGRESS POLICY <name> <operation>
+    AlterIngressPolicy {
+        /// Policy name.
+        name: ObjectName,
+        /// Property mutation.
+        operation: AlterIngressPolicyOperation,
+    },
+    /// DROP INGRESS POLICY [IF EXISTS] <name>
+    DropIngressPolicy {
+        /// Succeed if the policy is absent.
+        if_exists: bool,
+        /// Policy name.
+        name: ObjectName,
+    },
+    /// DESC[RIBE] INGRESS POLICY <name>
+    DescribeIngressPolicy {
+        /// Policy name.
+        name: ObjectName,
+    },
+    /// SHOW INGRESS POLICIES
+    ShowIngressPolicies {
+        /// Catalog filter.
+        show_options: ShowStatementOptions,
+    },
     /// CREATE [OR REPLACE] DATA MOVEMENT RULE [IF NOT EXISTS] <name> <definition>
     /// ```
     CreateDataMovementRule {
@@ -11614,6 +11639,31 @@ impl fmt::Display for Statement {
                 write!(f, "SHOW FEATURE POLICIES{show_options}")?;
                 if let Some(entity) = on_entity { write!(f, " ON {entity}")?; }
                 Ok(())
+            }
+            Statement::AlterIngressPolicy { name, operation } => {
+                write!(f, "ALTER INGRESS POLICY {name}")?;
+                match operation {
+                    AlterIngressPolicyOperation::Set { options, definition } => {
+                        if let Some(options) = options {
+                            f.write_str(" SET")?;
+                            if !options.options.is_empty() {
+                                write!(f, " {options}")?;
+                            }
+                        }
+                        if let Some(definition) = definition {
+                            write!(f, " AS '{}'", value::escape_escaped_string(definition))?;
+                        }
+                        Ok(())
+                    }
+                    AlterIngressPolicyOperation::Unset(properties) => {
+                        write!(f, " UNSET {}", display_comma_separated(properties))
+                    }
+                }
+            }
+            Statement::DropIngressPolicy { if_exists, name } => write!(f, "DROP INGRESS POLICY {}{name}", if *if_exists { "IF EXISTS " } else { "" }),
+            Statement::DescribeIngressPolicy { name } => write!(f, "DESCRIBE INGRESS POLICY {name}"),
+            Statement::ShowIngressPolicies { show_options } => {
+                write!(f, "SHOW INGRESS POLICIES{show_options}")
             }
             Statement::CreateMaintenancePolicy { or_replace, if_not_exists, name, options } => {
                 write!(f, "CREATE {}MAINTENANCE POLICY {}{name}",
