@@ -29,7 +29,8 @@ use crate::ast::helpers::stmt_data_loading::{
 use crate::ast::{
     AlterAlertOperation, AlterAuthenticationPolicyOperation, AlterBackupPolicyOperation,
     AlterBackupSetOperation, AlterColumnOperation, AlterDatabaseRoleOperation,
-    AlterExternalVolumeOperation, AlterFileFormatOperation, AlterMaintenancePolicyOperation,
+    AlterExternalVolumeOperation, AlterFileFormatOperation, AlterIngressPolicyOperation,
+    AlterMaintenancePolicyOperation,
     AlterMaskingPolicyOperation, AlterNetworkRuleOperation, AlterPasswordPolicyOperation,
     AlterProcedure, AlterProcedureOperation, AlterRoleOperation, AlterSemanticViewOperation,
     AlterSessionPolicyOperation, AlterSnowflakeSecretOperation, AlterStageOperation,
@@ -597,6 +598,32 @@ impl SnowflakeDialect {
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::MAINTENANCE, Keyword::POLICY]) {
             return Some(parse_alter_maintenance_policy(parser));
         }
+        if parser.parse_keywords(&[Keyword::ALTER, Keyword::INGRESS, Keyword::POLICY]) {
+            return Some((|| {
+                let name = parser.parse_object_name(false)?;
+                let operation = if parser.parse_keyword(Keyword::UNSET) {
+                    AlterIngressPolicyOperation::Unset(
+                        parser.parse_comma_separated(Parser::parse_identifier)?,
+                    )
+                } else if parser.peek_keywords(&[Keyword::RENAME, Keyword::TO]) {
+                    return parser.expected_ref("SET or UNSET", parser.peek_token_ref());
+                } else {
+                    let options = parser
+                        .parse_keyword(Keyword::SET)
+                        .then(|| parser.parse_key_value_options(false, &[Keyword::AS], false))
+                        .transpose()?;
+                    let definition = parser
+                        .parse_keyword(Keyword::AS)
+                        .then(|| parser.parse_literal_string())
+                        .transpose()?;
+                    if options.is_none() && definition.is_none() {
+                        return parser.expected_ref("SET, UNSET, or AS", parser.peek_token_ref());
+                    }
+                    AlterIngressPolicyOperation::Set { options, definition }
+                };
+                Ok(Statement::AlterIngressPolicy { name, operation })
+            })());
+        }
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::PACKAGES, Keyword::POLICY]) {
             return Some((|| {
                 let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
@@ -922,6 +949,13 @@ impl SnowflakeDialect {
                 Ok(Statement::DropMaintenancePolicy { if_exists, name })
             })());
         }
+        if parser.parse_keywords(&[Keyword::DROP, Keyword::INGRESS, Keyword::POLICY]) {
+            return Some((|| {
+                let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
+                let name = parser.parse_object_name(false)?;
+                Ok(Statement::DropIngressPolicy { if_exists, name })
+            })());
+        }
 
         if parser.parse_keywords(&[Keyword::DROP, Keyword::NETWORK, Keyword::RULE]) {
             // DROP NETWORK RULE
@@ -1065,6 +1099,13 @@ impl SnowflakeDialect {
                     parser
                         .parse_object_name(false)
                         .map(|name| Statement::DescribeMaintenancePolicy { name }),
+                );
+            }
+            if parser.parse_keywords(&[Keyword::INGRESS, Keyword::POLICY]) {
+                return Some(
+                    parser
+                        .parse_object_name(false)
+                        .map(|name| Statement::DescribeIngressPolicy { name }),
                 );
             }
             if parser.parse_keywords(&[Keyword::NETWORK, Keyword::RULE]) {
@@ -1867,6 +1908,17 @@ impl SnowflakeDialect {
                         .parse_show_stmt_options()
                         .map(|show_options| Statement::ShowMaintenancePolicies { show_options }),
                 );
+            }
+            if parser.parse_keywords(&[Keyword::INGRESS, Keyword::POLICIES]) {
+                return Some(Ok(Statement::ShowIngressPolicies {
+                    show_options: ShowStatementOptions {
+                        filter_position: None,
+                        show_in: None,
+                        starts_with: None,
+                        limit: None,
+                        limit_from: None,
+                    },
+                }));
             }
             if parser.parse_keywords(&[Keyword::DATA, Keyword::MOVEMENT, Keyword::RULES]) {
                 return Some(
