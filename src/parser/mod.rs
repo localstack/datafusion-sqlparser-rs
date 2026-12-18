@@ -25997,6 +25997,7 @@ impl<'a> Parser<'a> {
             "FUNCTION",
             "GATEWAY",
             "GIT REPOSITORY",
+            "HTTP RULE",
             "IMAGE REPOSITORY",
             "MCP SERVER",
             "MODEL",
@@ -26052,6 +26053,7 @@ impl<'a> Parser<'a> {
             "VIEW",
             "MATERIALIZED VIEW",
             "SEMANTIC VIEW",
+            "ZEROCOPY CONNECTOR",
         ];
         SCHEMA_TYPES.contains(&privilege)
     }
