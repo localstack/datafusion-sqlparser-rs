@@ -6729,7 +6729,14 @@ impl<'a> Parser<'a> {
             let mut authorization = Vec::new();
             let mut with_tags = Vec::new();
             let mut background_install = None;
+            let mut feature_policy = None;
             loop {
+                if feature_policy.is_none()
+                    && self.parse_keywords(&[Keyword::WITH, Keyword::FEATURE, Keyword::POLICY])
+                {
+                    feature_policy = Some(self.parse_object_name(false)?);
+                    continue;
+                }
                 if with_tags.is_empty() {
                     if debug_mode.is_none() && self.parse_keyword(Keyword::DEBUG_MODE) {
                         self.expect_token(&Token::Eq)?;
@@ -6792,6 +6799,7 @@ impl<'a> Parser<'a> {
                 authorization,
                 with_tags,
                 background_install,
+                feature_policy,
             })
         } else if self.parse_keyword(Keyword::COLLATION) {
             self.parse_create_collation().map(Into::into)
