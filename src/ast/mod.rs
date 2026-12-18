@@ -5497,6 +5497,8 @@ pub enum Statement {
         with_tags: Vec<Tag>,
         #[doc = "Whether a listing should be installed in the background."]
         background_install: Option<Expr>,
+        #[doc = "Feature policy attached at install time."]
+        feature_policy: Option<ObjectName>,
     },
     #[doc = "DROP APPLICATION."]
     DropApplication {
@@ -9151,7 +9153,7 @@ impl fmt::Display for Statement {
                 }
                 Ok(())
             }
-            Statement::CreateApplication { name, source, from_listing, location, version, patch, release_channel, debug_mode, comment, authorization, with_tags, background_install } => {
+            Statement::CreateApplication { name, source, from_listing, location, version, patch, release_channel, debug_mode, comment, authorization, with_tags, background_install, feature_policy } => {
                 write!(f, "CREATE APPLICATION {name} FROM {} {source}", if *from_listing { "LISTING" } else { "APPLICATION PACKAGE" })?;
                 if let Some(location) = location { write!(f, " USING {}", Value::SingleQuotedString(location.clone()))?; }
                 if let Some(version) = version { write!(f, " USING VERSION {version}")?; }
@@ -9163,6 +9165,7 @@ impl fmt::Display for Statement {
                 if let Some(background_install) = background_install { write!(f, " BACKGROUND_INSTALL = {background_install}")?; }
                 for option in authorization { write!(f, " {option}")?; }
                 if !*from_listing && !with_tags.is_empty() { write!(f, " WITH TAG ({})", display_comma_separated(with_tags))?; }
+                if let Some(feature_policy) = feature_policy { write!(f, " WITH FEATURE POLICY {feature_policy}")?; }
                 Ok(())
             }
             Statement::DropApplication { name, if_exists, cascade } => {
