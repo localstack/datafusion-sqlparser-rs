@@ -407,6 +407,7 @@ fn parse_create_function() {
     match hive().verified_stmt(sql) {
         Statement::CreateFunction(CreateFunction {
             ai_function: false,
+            ai_function_source: None,
             data_metric: false,
             temporary,
             name,
