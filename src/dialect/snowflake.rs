@@ -8299,7 +8299,14 @@ fn parse_semantic_view_expr(
         Vec::new()
     };
     let expr = if parser.parse_keyword(Keyword::AS) {
-        Some(parser.parse_expr()?)
+        // Snowflake's grammar admits an LOD clause on a view-level (unqualified)
+        // element of any kind, and on any metric; an entity-level fact or
+        // dimension rejects it as a syntax error at `FIXED`.
+        let previous_lod = parser.semantic_view_lod;
+        parser.semantic_view_lod = metric || name.0.len() == 1;
+        let expr = parser.parse_expr();
+        parser.semantic_view_lod = previous_lod;
+        Some(expr?)
     } else {
         None
     };

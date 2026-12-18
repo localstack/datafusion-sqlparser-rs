@@ -1400,6 +1400,16 @@ pub enum Expr {
         /// The collation name to apply to the expression.
         collation: ObjectName,
     },
+    /// `expr FIXED DIMENSIONS (a, b)` level-of-detail clause inside a
+    /// semantic view element definition.
+    SemanticViewLod {
+        /// The expression computed at the declared grain.
+        expr: Box<Expr>,
+        /// The level-of-detail mode, e.g. `FIXED`.
+        mode: Ident,
+        /// The dimensions of the declared grain; empty is the scalar grain.
+        dimensions: Vec<ObjectName>,
+    },
     /// Nested expression e.g. `(foo > bar)` or `(1)`
     Nested(Box<Expr>),
     /// A literal value, such as string, number, date or NULL
@@ -2256,6 +2266,15 @@ impl fmt::Display for Expr {
             },
             Expr::Position { expr, r#in } => write!(f, "POSITION({expr} IN {in})"),
             Expr::Collate { expr, collation } => write!(f, "{expr} COLLATE {collation}"),
+            Expr::SemanticViewLod {
+                expr,
+                mode,
+                dimensions,
+            } => write!(
+                f,
+                "{expr} {mode} DIMENSIONS ({})",
+                display_comma_separated(dimensions)
+            ),
             Expr::Nested(ast) => write!(f, "({ast})"),
             Expr::Value(v) => write!(f, "{v}"),
             Expr::Prefixed { prefix, value } => write!(f, "{prefix} {value}"),
