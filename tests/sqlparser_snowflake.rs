@@ -11958,6 +11958,24 @@ fn create_application_listing_and_background_install() {
 }
 
 #[test]
+fn create_application_with_feature_policy() {
+    for statement in [
+        "CREATE APPLICATION app FROM APPLICATION PACKAGE pkg USING '@stage' WITH FEATURE POLICY policy",
+        "CREATE APPLICATION app FROM APPLICATION PACKAGE pkg USING '@stage' WITH FEATURE POLICY db.schema.policy",
+        r#"CREATE APPLICATION app FROM APPLICATION PACKAGE pkg USING '@stage' WITH FEATURE POLICY db.schema."Mixed Policy""#,
+        "CREATE APPLICATION app FROM APPLICATION PACKAGE pkg USING '@stage' DEBUG_MODE = true WITH FEATURE POLICY db.schema.policy",
+    ] {
+        snowflake().verified_stmt(statement);
+    }
+    // Cloud rejects the documented `WITH FEATURE POLICY = <name>` spelling.
+    assert!(snowflake()
+        .parse_sql_statements(
+            "CREATE APPLICATION app FROM APPLICATION PACKAGE pkg USING '@stage' WITH FEATURE POLICY = db.schema.policy"
+        )
+        .is_err());
+}
+
+#[test]
 fn open_cursor_using() {
     for statement in [
         "OPEN c",
