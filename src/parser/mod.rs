@@ -8258,6 +8258,7 @@ impl<'a> Parser<'a> {
         #[derive(Default)]
         struct Body {
             language: Option<Ident>,
+            ai_function_source: Option<AiFunctionSource>,
             behavior: Option<FunctionBehavior>,
             function_body: Option<CreateFunctionBody>,
             called_on_null: Option<FunctionCalledOnNull>,
@@ -8384,6 +8385,14 @@ impl<'a> Parser<'a> {
             } else if let Some(statements) = self.maybe_parse_begin_atomic()? {
                 ensure_not_set(&body.function_body, "BEGIN ATOMIC")?;
                 body.function_body = Some(CreateFunctionBody::BeginAtomic(statements));
+            } else if ai_function && self.parse_two_word_object("FROM", "EXPERIMENT") {
+                ensure_not_set(&body.ai_function_source, "FROM EXPERIMENT")?;
+                self.next_token();
+                self.next_token();
+                let experiment = self.parse_object_name(false)?;
+                self.expect_keyword(Keyword::RUN)?;
+                let run = self.parse_identifier()?;
+                body.ai_function_source = Some(AiFunctionSource { experiment, run });
             } else if ai_function && self.parse_two_word_object("WITH", "COMMENT") {
                 self.next_token();
                 options.push(self.parse_snowflake_function_property()?);
@@ -8413,6 +8422,7 @@ impl<'a> Parser<'a> {
 
         Ok(CreateFunction {
             ai_function,
+            ai_function_source: body.ai_function_source,
             data_metric,
             or_alter,
             or_replace,
@@ -8507,6 +8517,7 @@ impl<'a> Parser<'a> {
 
         Ok(CreateFunction {
             ai_function: false,
+            ai_function_source: None,
             data_metric: false,
             or_alter: false,
             or_replace,
@@ -8597,6 +8608,7 @@ impl<'a> Parser<'a> {
 
         Ok(CreateFunction {
             ai_function: false,
+            ai_function_source: None,
             data_metric: false,
             or_alter: false,
             or_replace,
@@ -8698,6 +8710,7 @@ impl<'a> Parser<'a> {
 
         Ok(CreateFunction {
             ai_function: false,
+            ai_function_source: None,
             data_metric: false,
             or_alter,
             or_replace,

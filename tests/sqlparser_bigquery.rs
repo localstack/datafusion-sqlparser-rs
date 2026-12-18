@@ -2389,6 +2389,7 @@ fn test_bigquery_create_function() {
         stmt,
         Statement::CreateFunction(CreateFunction {
             ai_function: false,
+            ai_function_source: None,
             data_metric: false,
             or_alter: false,
             or_replace: true,
