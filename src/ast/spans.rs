@@ -2264,6 +2264,15 @@ impl Spanned for Expr {
             Expr::Collate { expr, collation } => expr
                 .span()
                 .union(&union_spans(collation.0.iter().map(|i| i.span()))),
+            Expr::SemanticViewLod {
+                expr,
+                mode,
+                dimensions,
+            } => union_spans(
+                iter::once(expr.span())
+                    .chain(iter::once(mode.span))
+                    .chain(dimensions.iter().map(Spanned::span)),
+            ),
             Expr::Nested(expr) => expr.span(),
             Expr::MatchRecognizeRunning {
                 operand,

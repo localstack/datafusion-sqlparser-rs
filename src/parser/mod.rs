@@ -459,6 +459,9 @@ pub struct Parser<'a> {
     pub(crate) preserve_copy_load_option_groups: bool,
     semantic_view_clause_validator: Option<SemanticViewClauseValidator>,
     semantic_view_wildcard_alias_validator: Option<SemanticViewWildcardAliasValidator>,
+    /// Whether a semantic view element expression may carry a level-of-detail
+    /// clause, e.g. `SUM(t.amt) FIXED DIMENSIONS (t.cust)`.
+    pub(crate) semantic_view_lod: bool,
     in_copy: bool,
     pub(crate) table_copy_list_grammar: TableCopyListGrammar,
     pub(crate) quoted_body_source: Option<Arc<str>>,
@@ -559,6 +562,7 @@ impl<'a> Parser<'a> {
             preserve_copy_load_option_groups: false,
             semantic_view_clause_validator: None,
             semantic_view_wildcard_alias_validator: None,
+            semantic_view_lod: false,
             outermost_derived_table_open: None,
             in_copy: false,
             table_copy_list_grammar: TableCopyListGrammar::Ordinary,
@@ -2133,7 +2137,47 @@ impl<'a> Parser<'a> {
             chain_guards.push(self.chain_counter.try_decrease()?);
             expr = self.parse_infix(expr, next_precedence)?;
         }
+
+        if self.semantic_view_lod
+            && matches!(
+                &self.peek_token_ref().token,
+                Token::Word(w) if w.keyword == Keyword::FIXED
+            )
+        {
+            let mode = self.parse_identifier()?;
+            self.expect_keyword(Keyword::DIMENSIONS)?;
+            let dimensions = self.parse_semantic_view_lod_dimensions()?;
+            expr = Expr::SemanticViewLod {
+                expr: Box::new(expr),
+                mode,
+                dimensions,
+            };
+        }
+
         Ok(expr)
+    }
+
+    /// Parse the parenthesised dimension list of a semantic view level-of-detail
+    /// clause. An empty list is the scalar grain, and a trailing comma is
+    /// rejected rather than accepted by the dialect's trailing-comma option.
+    fn parse_semantic_view_lod_dimensions(&mut self) -> Result<Vec<ObjectName>, ParserError> {
+        self.expect_token(&Token::LParen)?;
+        let mut dimensions = Vec::new();
+        if self.peek_token_ref().token == Token::RParen {
+            self.next_token();
+            return Ok(dimensions);
+        }
+        loop {
+            dimensions.push(self.parse_object_name(false)?);
+            if !self.consume_token(&Token::Comma) {
+                break;
+            }
+            if self.peek_token_ref().token == Token::RParen {
+                return Err(ParserError::UnexpectedTokens(vec![self.next_token()]));
+            }
+        }
+        self.expect_token(&Token::RParen)?;
+        Ok(dimensions)
     }
 
     /// Parse `ASSERT` statement.

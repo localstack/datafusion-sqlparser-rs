@@ -511,6 +511,7 @@ define_keywords!(
     FIRST,
     FIRST_NAME,
     FIRST_VALUE,
+    FIXED,
     FIXEDSTRING,
     FIXEDWIDTH,
     FLATTEN,
