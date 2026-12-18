@@ -65,7 +65,7 @@ pub use self::dcl::{
     Use,
 };
 pub use self::ddl::{
-    AggregateArgs, AggregateModifyKind, AggregateSignature, Alignment,
+    AggregateArgs, AggregateModifyKind, AggregateSignature, AiFunctionSource, Alignment,
     AlterAuthenticationPolicyOperation, AlterBackupPolicyOperation, AlterBackupSetOperation,
     AlterCollation, AlterCollationOperation, AlterColumnOperation, AlterConnectorOwner,
     AlterDataMovementPolicyOperation, AlterDataMovementRuleOperation, AlterExtension,

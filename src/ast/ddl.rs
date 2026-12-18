@@ -6379,11 +6379,25 @@ impl fmt::Display for ExternalFunctionParams {
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+/// Source experiment and run for `CREATE AI FUNCTION ... FROM EXPERIMENT`.
+pub struct AiFunctionSource {
+    /// Name of the source experiment.
+    pub experiment: ObjectName,
+    /// Name of the committed run inside the experiment.
+    pub run: Ident,
+}
+
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 /// CREATE FUNCTION statement
 pub struct CreateFunction {
     /// True for Snowflake `CREATE AI FUNCTION`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub ai_function: bool,
+    /// Snowflake `CREATE AI FUNCTION ... FROM EXPERIMENT <name> RUN <run>`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub ai_function_source: Option<AiFunctionSource>,
     /// True for Snowflake `CREATE DATA METRIC FUNCTION`.
     pub data_metric: bool,
     /// True if this is a `CREATE OR ALTER FUNCTION` statement
@@ -6518,6 +6532,13 @@ impl fmt::Display for CreateFunction {
         }
         if let Some(return_type) = &self.return_type {
             write!(f, " RETURNS {return_type}")?;
+        }
+        if let Some(source) = &self.ai_function_source {
+            write!(
+                f,
+                " FROM EXPERIMENT {} RUN {}",
+                source.experiment, source.run
+            )?;
         }
         if let Some(external) = &self.external_params {
             if external.return_not_null {
