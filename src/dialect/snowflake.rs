@@ -3604,6 +3604,7 @@ fn parse_create_external_function(
 
     Ok(CreateFunction {
         ai_function: false,
+        ai_function_source: None,
         data_metric: false,
         or_alter,
         or_replace,

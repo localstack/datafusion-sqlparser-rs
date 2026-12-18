@@ -251,6 +251,7 @@ fn parse_create_function() {
         ms().verified_stmt(return_expression_function),
         sqlparser::ast::Statement::CreateFunction(CreateFunction {
             ai_function: false,
+            ai_function_source: None,
             data_metric: false,
             or_alter: false,
             or_replace: false,
@@ -447,6 +448,7 @@ fn parse_create_function_parameter_default_values() {
         ms().verified_stmt(single_default_sql),
         Statement::CreateFunction(CreateFunction {
             ai_function: false,
+            ai_function_source: None,
             data_metric: false,
             or_alter: false,
             or_replace: false,
