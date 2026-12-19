@@ -1156,6 +1156,25 @@ impl SnowflakeDialect {
             }
             let or_alter = parser.parse_keywords(&[Keyword::OR, Keyword::ALTER]);
 
+            // Only the complete plain graph form can take precedence over a
+            // classic task whose name starts with GRAPH.
+            if !or_replace && !or_alter {
+                match parser.maybe_parse(|parser| {
+                    if !parser.parse_keywords(&[Keyword::TASK, Keyword::GRAPH]) {
+                        return parser.expected_ref("TASK GRAPH", parser.peek_token_ref());
+                    }
+                    let name = parser.parse_object_name(false)?;
+                    if !matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
+                        return parser.expected_ref("end of statement", parser.peek_token_ref());
+                    }
+                    Ok(Statement::CreateTaskGraph { name })
+                }) {
+                    Ok(Some(statement)) => return Some(Ok(statement)),
+                    Ok(None) => (),
+                    Err(error) => return Some(Err(error)),
+                }
+            }
+
             // CREATE [OR REPLACE] [SECURE] EXTERNAL FUNCTION
             if parser.parse_keywords(&[Keyword::SECURE, Keyword::EXTERNAL, Keyword::FUNCTION]) {
                 return Some(parse_create_external_function(
