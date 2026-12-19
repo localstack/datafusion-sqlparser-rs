@@ -2141,7 +2141,11 @@ impl<'a> Parser<'a> {
         if self.semantic_view_lod
             && matches!(
                 &self.peek_token_ref().token,
-                Token::Word(w) if w.keyword == Keyword::FIXED
+                Token::Word(w)
+                    if matches!(
+                        w.keyword,
+                        Keyword::FIXED | Keyword::INCLUDE | Keyword::EXCLUDE
+                    )
             )
         {
             let mode = self.parse_identifier()?;
