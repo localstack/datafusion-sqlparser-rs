@@ -14497,6 +14497,10 @@ pub enum GrantObjects {
 
     /// `GRANT … ON STREAMLIT <name>[, …]`. `granted_on` is `STREAMLIT`.
     Streamlits(Vec<ObjectName>),
+
+    /// `GRANT … ON ARTIFACT <name>` — a Snowflake Intelligence Artifact,
+    /// addressed by its external UUID. Distinct from an Artifact Repository.
+    Artifacts(Ident),
 }
 
 impl fmt::Display for GrantObjects {
@@ -14789,6 +14793,9 @@ impl fmt::Display for GrantObjects {
             }
             GrantObjects::Alerts(objects) => {
                 write!(f, "ALERT {}", display_comma_separated(objects))
+            }
+            GrantObjects::Artifacts(object) => {
+                write!(f, "ARTIFACT {object}")
             }
         }
     }
