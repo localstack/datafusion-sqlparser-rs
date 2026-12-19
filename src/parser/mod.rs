@@ -24679,15 +24679,20 @@ impl<'a> Parser<'a> {
             } else {
                 let (privileges, caller) = self.parse_grant_privileges()?;
                 let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::TO]);
-                let bulk_ownership = if !caller
-                    && self.dialect.supports_named_openflow_grants()
+                let ownership_target = if !caller
                     && matches!(&privileges, Privileges::Actions(actions) if matches!(actions.as_slice(), [Action::Ownership]))
                 {
-                    self.parse_openflow_bulk_ownership_target()?
+                    if let Some(target) = self.parse_artifact_user_ownership_target()? {
+                        Some(target)
+                    } else if self.dialect.supports_named_openflow_grants() {
+                        self.parse_openflow_bulk_ownership_target()?
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 };
-                let objects = match bulk_ownership {
+                let objects = match ownership_target {
                     Some(target) => Some(target),
                     None => self.parse_grant_or_revoke_target(caller, true)?,
                 };
@@ -24742,6 +24747,20 @@ impl<'a> Parser<'a> {
             granted_by,
             current_grants,
         })
+    }
+
+    fn parse_artifact_user_ownership_target(&mut self) -> Result<Option<GrantObjects>, ParserError> {
+        if !self.peek_keywords(&[Keyword::ON, Keyword::ARTIFACT])
+            || self.peek_nth_keyword(2, Keyword::REPOSITORY)
+            || !self.peek_nth_keyword(3, Keyword::TO)
+            || !self.peek_nth_keyword(4, Keyword::USER)
+            || !matches!(self.peek_nth_token_ref(6).token, Token::SemiColon | Token::EOF)
+        {
+            return Ok(None);
+        }
+        self.advance_token();
+        self.advance_token();
+        Ok(Some(GrantObjects::Artifacts(self.parse_identifier()?)))
     }
 
     fn parse_openflow_bulk_ownership_target(&mut self) -> Result<Option<GrantObjects>, ParserError> {
