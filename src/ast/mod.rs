@@ -71,6 +71,7 @@ pub use self::ddl::{
     AlterDataMovementPolicyOperation, AlterDataMovementRuleOperation, AlterDatabase,
     AlterDatabaseOperation, AlterDatabaseOption, AlterDatabaseOptionName, AlterExtension,
     AlterExtensionMember, AlterExtensionOperation, AlterFunction, AlterFunctionAction,
+    DataMovementPolicyRuleList,
     AlterFunctionOperation, AlterFunctionSignature, AlterGenericOption, AlterIndexOperation,
     AlterIngressPolicyOperation,
     AlterMaintenancePolicyOperation, AlterMaskingPolicyOperation, AlterNetworkRuleOperation,

@@ -28,9 +28,9 @@ use crate::ast::helpers::stmt_data_loading::{
 };
 use crate::ast::{
     AlterAlertOperation, AlterAuthenticationPolicyOperation, AlterBackupPolicyOperation,
-    AlterBackupSetOperation, AlterColumnOperation, AlterDatabaseRoleOperation,
-    AlterExternalVolumeOperation, AlterFileFormatOperation, AlterIngressPolicyOperation,
-    AlterMaintenancePolicyOperation,
+    AlterBackupSetOperation, AlterColumnOperation, AlterDataMovementPolicyOperation,
+    AlterDatabaseRoleOperation, AlterExternalVolumeOperation, AlterFileFormatOperation,
+    AlterIngressPolicyOperation, AlterMaintenancePolicyOperation,
     AlterMaskingPolicyOperation, AlterNetworkRuleOperation, AlterPasswordPolicyOperation,
     AlterProcedure, AlterProcedureOperation, AlterRoleOperation, AlterSemanticViewOperation,
     AlterSessionPolicyOperation, AlterSnowflakeSecretOperation, AlterStageOperation,
@@ -39,7 +39,8 @@ use crate::ast::{
     CatalogRestConfig,
     CatalogSource, CatalogSyncNamespaceMode, CatalogTableFormat, ColumnOption, ColumnPolicy,
     ColumnPolicyProperty, ContactEntry, CopyIntoSnowflakeKind, CreateFunction, CreateFunctionBody,
-    CreateSemanticView, CreateTable, CreateTableCopyKind, CreateTableLikeKind, DatabaseReplica, DollarQuotedString,
+    CreateSemanticView, CreateTable, CreateTableCopyKind, CreateTableLikeKind, DatabaseReplica,
+    DataMovementPolicyRuleList, DollarQuotedString,
     DynamicTableStartAt, Expr, ExternalAccessAllowedList, ExternalAccessHttpRules, ExternalFunctionCompression, ExternalFunctionHeader,
     ExternalFunctionParams, ExternalTablePartitionColumn, ExternalVolumeEncryption,
     ExternalVolumeStorageLocation, FunctionArg, FunctionArgExpr, FunctionBehavior, FunctionCalledOnNull, FunctionReturnType,
@@ -644,41 +645,9 @@ impl SnowflakeDialect {
             Keyword::POLICY,
         ]) {
             return Some((|| {
-                use crate::ast::AlterDataMovementPolicyOperation;
                 let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
                 let name = parser.parse_object_name(false)?;
-                let list = parser
-                    .peek_nth_token(1)
-                    .token
-                    .to_string()
-                    .to_ascii_uppercase();
-                let operation = if ["ENFORCE_RULES", "ALERT_RULES"].contains(&list.as_str())
-                    && matches!(parser.peek_token().token, Token::Word(ref word) if [Keyword::SET, Keyword::ADD, Keyword::REMOVE].contains(&word.keyword))
-                {
-                    let action = parser
-                        .expect_one_of_keywords(&[Keyword::SET, Keyword::ADD, Keyword::REMOVE])?
-                        .to_string();
-                    parser.next_token();
-                    parser.expect_token(&Token::Eq)?;
-                    parser.expect_token(&Token::LParen)?;
-                    let rules = if parser.consume_token(&Token::RParen) {
-                        Vec::new()
-                    } else {
-                        let rules = parser
-                            .parse_comma_separated(|parser| parser.parse_object_name(false))?;
-                        parser.expect_token(&Token::RParen)?;
-                        rules
-                    };
-                    AlterDataMovementPolicyOperation::Rules {
-                        action,
-                        list,
-                        rules,
-                    }
-                } else {
-                    AlterDataMovementPolicyOperation::Metadata(parse_metadata_policy_operation(
-                        parser,
-                    )?)
-                };
+                let operation = parse_alter_data_movement_policy_operation(parser)?;
                 Ok(Statement::AlterDataMovementPolicy {
                     if_exists,
                     name,
@@ -9894,6 +9863,93 @@ fn parse_alter_maintenance_policy(parser: &mut Parser) -> Result<Statement, Pars
         name,
         operation,
     })
+}
+
+/// Parse the operation of `ALTER DATA MOVEMENT POLICY [IF EXISTS] <name>`.
+/// `SET`/`ADD`/`REMOVE` take one or both rule lists (and, for `SET`, metadata
+/// properties); `UNSET` and `RENAME TO` are the shared metadata forms.
+fn parse_alter_data_movement_policy_operation(
+    parser: &mut Parser,
+) -> Result<AlterDataMovementPolicyOperation, ParserError> {
+    let action = match parser.peek_token().token {
+        Token::Word(ref word)
+            if [Keyword::SET, Keyword::ADD, Keyword::REMOVE].contains(&word.keyword) =>
+        {
+            Some(word.keyword)
+        }
+        _ => None,
+    };
+    let Some(action) = action else {
+        return parse_metadata_policy_operation(parser)
+            .map(AlterDataMovementPolicyOperation::Metadata);
+    };
+    parser.next_token();
+    let action = action.to_string();
+    let mut lists = Vec::new();
+    let mut options = Vec::new();
+    let mut delimiter = KeyValueOptionsDelimiter::Space;
+    loop {
+        if let Some(list) = data_movement_policy_rule_list_name(parser) {
+            parser.next_token();
+            parser.expect_token(&Token::Eq)?;
+            parser.expect_token(&Token::LParen)?;
+            let rules = if parser.consume_token(&Token::RParen) {
+                Vec::new()
+            } else {
+                let rules =
+                    parser.parse_comma_separated(|parser| parser.parse_object_name(false))?;
+                parser.expect_token(&Token::RParen)?;
+                rules
+            };
+            lists.push(DataMovementPolicyRuleList { list, rules });
+        } else if action == "SET" && matches!(parser.peek_token().token, Token::Word(_)) {
+            options.push(parser.parse_single_key_value_option()?);
+        } else {
+            break;
+        }
+        if parser.consume_token(&Token::Comma) {
+            delimiter = KeyValueOptionsDelimiter::Comma;
+            if !data_movement_policy_property_follows(parser, &action) {
+                return Err(ParserError::UnexpectedTokens(vec![parser.peek_token()]));
+            }
+        }
+    }
+    let options = KeyValueOptions { options, delimiter };
+    if lists.is_empty() {
+        if options.options.is_empty() {
+            return Err(ParserError::UnexpectedTokens(vec![parser.peek_token()]));
+        }
+        return Ok(AlterDataMovementPolicyOperation::Metadata(
+            AlterMaintenancePolicyOperation::Set(options),
+        ));
+    }
+    Ok(AlterDataMovementPolicyOperation::Rules {
+        action,
+        lists,
+        options,
+    })
+}
+
+/// Whether the token at the cursor can begin another `SET`/`ADD`/`REMOVE`
+/// operand: a rule list, or (for `SET`) a metadata option name.
+fn data_movement_policy_property_follows(parser: &Parser, action: &str) -> bool {
+    data_movement_policy_rule_list_name(parser).is_some()
+        || (action == "SET" && matches!(parser.peek_token().token, Token::Word(_)))
+}
+
+fn data_movement_policy_rule_list_name(parser: &Parser) -> Option<String> {
+    match parser.peek_token().token {
+        Token::Word(ref word)
+            if word.quote_style.is_none()
+                && ["ENFORCE_RULES", "ALERT_RULES"]
+                    .iter()
+                    .any(|name| word.value.eq_ignore_ascii_case(name))
+                && matches!(parser.peek_nth_token(1).token, Token::Eq) =>
+        {
+            Some(word.value.to_ascii_uppercase())
+        }
+        _ => None,
+    }
 }
 
 fn parse_metadata_policy_operation(
