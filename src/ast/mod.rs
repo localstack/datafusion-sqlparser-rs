@@ -14033,6 +14033,8 @@ pub enum ActionApplyType {
     StorageLifecyclePolicy,
     /// Apply a tag.
     Tag,
+    /// Apply a tokenization policy.
+    TokenizationPolicy,
 }
 
 impl fmt::Display for ActionApplyType {
@@ -14050,6 +14052,7 @@ impl fmt::Display for ActionApplyType {
             ActionApplyType::SessionPolicy => write!(f, "SESSION POLICY"),
             ActionApplyType::StorageLifecyclePolicy => write!(f, "STORAGE LIFECYCLE POLICY"),
             ActionApplyType::Tag => write!(f, "TAG"),
+            ActionApplyType::TokenizationPolicy => write!(f, "TOKENIZATION POLICY"),
         }
     }
 }
