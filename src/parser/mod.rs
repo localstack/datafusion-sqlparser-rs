@@ -26164,7 +26164,10 @@ impl<'a> Parser<'a> {
             } else {
                 let (privileges, caller) = self.parse_grant_privileges()?;
                 let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::FROM]);
-                let objects = self.parse_grant_or_revoke_target(caller, false)?;
+                // Caller revokes keep the pre-existing parse rejection: the
+                // named target would otherwise reach `__snowflake$revoke_caller`
+                // with an empty edge list and report false success.
+                let objects = self.parse_grant_or_revoke_target(caller, !caller)?;
                 (privileges, caller, on_account, objects)
             };
 
