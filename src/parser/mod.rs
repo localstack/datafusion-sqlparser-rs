@@ -29990,6 +29990,20 @@ impl<'a> Parser<'a> {
         .map(|(options, _)| options)
     }
 
+    /// Parse a single `NAME = value` option, for grammars that interleave
+    /// options with other property forms.
+    pub(crate) fn parse_single_key_value_option(&mut self) -> Result<KeyValueOption, ParserError> {
+        let token = self.peek_token();
+        match &token.token {
+            Token::Word(word) => {
+                let word = word.clone();
+                self.next_token();
+                self.parse_key_value_option(&word, false)
+            }
+            _ => self.expected_ref("option name", &token),
+        }
+    }
+
     pub(crate) fn parse_create_stage_file_format_options(
         &mut self,
     ) -> Result<KeyValueOptions, ParserError> {
