@@ -1315,6 +1315,7 @@ define_keywords!(
     TINYTEXT,
     TO,
     TOKEN,
+    TOKENIZATION,
     TOKENS,
     TOP,
     TOTALS,

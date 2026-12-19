@@ -1404,7 +1404,9 @@ impl Spanned for AlterColumnOperation {
             | AlterColumnOperation::SetPrivacyDomain { .. }
             | AlterColumnOperation::UnsetPrivacyDomain
             | AlterColumnOperation::SetProjectionPolicy { .. }
-            | AlterColumnOperation::UnsetProjectionPolicy => Span::empty(),
+            | AlterColumnOperation::UnsetProjectionPolicy
+            | AlterColumnOperation::SetTokenizationPolicy { .. }
+            | AlterColumnOperation::UnsetTokenizationPolicy => Span::empty(),
             AlterColumnOperation::GenericOptions { options } => {
                 union_spans(options.iter().map(|option| option.span()))
             }
