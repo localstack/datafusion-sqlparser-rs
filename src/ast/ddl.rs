@@ -2721,19 +2721,31 @@ pub enum AlterDataMovementRuleOperation {
     Metadata(AlterMaintenancePolicyOperation),
 }
 
+/// One rule-list operand of an `ALTER DATA MOVEMENT POLICY` edit.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct DataMovementPolicyRuleList {
+    /// ENFORCE_RULES or ALERT_RULES.
+    pub list: String,
+    /// Rule references.
+    pub rules: Vec<ObjectName>,
+}
+
 /// Mutation of a data movement policy's rule lists or metadata.
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 pub enum AlterDataMovementPolicyOperation {
-    /// Replace, add to, or remove from a rule list.
+    /// Replace, add to, or remove from one or both rule lists. A `SET` may
+    /// also carry metadata properties (`COMMENT`).
     Rules {
         /// SET, ADD, or REMOVE.
         action: String,
-        /// ENFORCE_RULES or ALERT_RULES.
-        list: String,
-        /// Rule references.
-        rules: Vec<ObjectName>,
+        /// Rule-list operands in source order.
+        lists: Vec<DataMovementPolicyRuleList>,
+        /// Metadata properties supplied in the same `SET`.
+        options: KeyValueOptions,
     },
     /// Comment change or rename.
     Metadata(AlterMaintenancePolicyOperation),
@@ -2744,13 +2756,23 @@ impl fmt::Display for AlterDataMovementPolicyOperation {
         match self {
             Self::Rules {
                 action,
-                list,
-                rules,
-            } => write!(
-                formatter,
-                "{action} {list} = ({})",
-                display_comma_separated(rules)
-            ),
+                lists,
+                options,
+            } => {
+                write!(formatter, "{action}")?;
+                for list in lists {
+                    write!(
+                        formatter,
+                        " {} = ({})",
+                        list.list,
+                        display_comma_separated(&list.rules)
+                    )?;
+                }
+                if !options.options.is_empty() {
+                    write!(formatter, " {options}")?;
+                }
+                Ok(())
+            }
             Self::Metadata(operation) => write!(formatter, "{operation}"),
         }
     }

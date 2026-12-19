@@ -70,6 +70,7 @@ pub use self::ddl::{
     AlterCollation, AlterCollationOperation, AlterColumnOperation, AlterConnectorOwner,
     AlterDataMovementPolicyOperation, AlterDataMovementRuleOperation, AlterExtension,
     AlterExtensionMember, AlterExtensionOperation, AlterFunction, AlterFunctionAction,
+    DataMovementPolicyRuleList,
     AlterFunctionOperation, AlterFunctionSignature, AlterGenericOption, AlterIndexOperation,
     AlterIngressPolicyOperation,
     AlterMaintenancePolicyOperation, AlterMaskingPolicyOperation, AlterNetworkRuleOperation,
