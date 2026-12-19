@@ -15241,6 +15241,21 @@ impl<'a> Parser<'a> {
             }))
         } else if self.parse_keywords(&[Keyword::UNSET, Keyword::MASKING, Keyword::POLICY]) {
             Ok(Some(AlterColumnOperation::UnsetMaskingPolicy))
+        } else if self.parse_keywords(&[Keyword::SET, Keyword::TOKENIZATION, Keyword::POLICY]) {
+            let policy_name = self.parse_object_name(false)?;
+            let using_columns = if self.parse_keyword(Keyword::USING) {
+                Some(self.parse_parenthesized_column_list(Mandatory, false)?)
+            } else {
+                None
+            };
+            let force = self.parse_keyword(Keyword::FORCE);
+            Ok(Some(AlterColumnOperation::SetTokenizationPolicy {
+                policy_name,
+                using_columns,
+                force,
+            }))
+        } else if self.parse_keywords(&[Keyword::UNSET, Keyword::TOKENIZATION, Keyword::POLICY]) {
+            Ok(Some(AlterColumnOperation::UnsetTokenizationPolicy))
         } else {
             Ok(None)
         }
@@ -26014,6 +26029,8 @@ impl<'a> Parser<'a> {
             Ok(ActionApplyType::Contact)
         } else if self.parse_keyword(Keyword::TAG) {
             Ok(ActionApplyType::Tag)
+        } else if self.parse_keywords(&[Keyword::TOKENIZATION, Keyword::POLICY]) {
+            Ok(ActionApplyType::TokenizationPolicy)
         } else {
             self.expected_ref("GRANT APPLY type", self.peek_token_ref())
         }

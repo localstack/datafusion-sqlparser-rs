@@ -1869,12 +1869,30 @@ pub enum AlterColumnOperation {
         force: bool,
     },
 
+    /// `SET TOKENIZATION POLICY <policy> [USING (<col>, ...)] [FORCE]`
+    ///
+    /// Snowflake: attach a tokenization policy to the column
+    /// (`ALTER TABLE t MODIFY COLUMN c SET TOKENIZATION POLICY p`).
+    SetTokenizationPolicy {
+        /// The policy to attach.
+        policy_name: ObjectName,
+        /// Optional `USING (<col>, ...)` additional incoming column list, in
+        /// argument order after the protected value.
+        using_columns: Option<Vec<Ident>>,
+        /// Whether the `FORCE` keyword was present.
+        force: bool,
+    },
+
     /// `UNSET MASKING POLICY`
     ///
     /// Snowflake: detach the masking policy from the column.
     UnsetMaskingPolicy,
     /// `UNSET PROJECTION POLICY`
     UnsetProjectionPolicy,
+    /// `UNSET TOKENIZATION POLICY`
+    ///
+    /// Snowflake: detach the tokenization policy from the column.
+    UnsetTokenizationPolicy,
     /// `SET PRIVACY DOMAIN { BETWEEN (low, high) | IN (values) }`
     SetPrivacyDomain {
         /// Whether this is a bounded interval rather than an enumerated domain.
@@ -3393,6 +3411,23 @@ impl fmt::Display for AlterColumnOperation {
                 Ok(())
             }
             AlterColumnOperation::UnsetProjectionPolicy => write!(f, "UNSET PROJECTION POLICY"),
+            AlterColumnOperation::SetTokenizationPolicy {
+                policy_name,
+                using_columns,
+                force,
+            } => {
+                write!(f, "SET TOKENIZATION POLICY {policy_name}")?;
+                if let Some(columns) = using_columns {
+                    write!(f, " USING ({})", display_comma_separated(columns))?;
+                }
+                if *force {
+                    write!(f, " FORCE")?;
+                }
+                Ok(())
+            }
+            AlterColumnOperation::UnsetTokenizationPolicy => {
+                write!(f, "UNSET TOKENIZATION POLICY")
+            }
             AlterColumnOperation::SetPrivacyDomain { between, values } => write!(
                 f,
                 "SET PRIVACY DOMAIN {} ({})",
