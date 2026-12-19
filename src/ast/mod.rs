@@ -1401,7 +1401,8 @@ pub enum Expr {
         collation: ObjectName,
     },
     /// `expr FIXED DIMENSIONS (a, b)` level-of-detail clause inside a
-    /// semantic view element definition.
+    /// semantic view element definition; `mode` is `FIXED`, `INCLUDE` or
+    /// `EXCLUDE`.
     SemanticViewLod {
         /// The expression computed at the declared grain.
         expr: Box<Expr>,
