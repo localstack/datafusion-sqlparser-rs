@@ -24875,7 +24875,7 @@ impl<'a> Parser<'a> {
                 };
                 let objects = match bulk_ownership {
                     Some(target) => Some(target),
-                    None => self.parse_grant_or_revoke_target(caller)?,
+                    None => self.parse_grant_or_revoke_target(caller, true)?,
                 };
                 (privileges, caller, on_account, objects)
             };
@@ -25153,7 +25153,11 @@ impl<'a> Parser<'a> {
         &mut self,
     ) -> Result<(Privileges, Option<GrantObjects>, bool), ParserError> {
         let (privileges, caller) = self.parse_grant_privileges()?;
-        Ok((privileges, self.parse_grant_target_objects(false)?, caller))
+        Ok((
+            privileges,
+            self.parse_grant_target_objects(false, false)?,
+            caller,
+        ))
     }
 
     fn parse_plan_on_dcm_project_prefix(&mut self) -> bool {
@@ -25208,13 +25212,14 @@ impl<'a> Parser<'a> {
     fn parse_grant_or_revoke_target(
         &mut self,
         caller: bool,
+        allow_named_http_rule: bool,
     ) -> Result<Option<GrantObjects>, ParserError> {
         if !caller && self.dialect.supports_named_openflow_grants() {
             if let Some(target) = self.parse_named_openflow_grant_target()? {
                 return Ok(Some(target));
             }
         }
-        self.parse_grant_target_objects(!caller)
+        self.parse_grant_target_objects(!caller, allow_named_http_rule)
     }
 
     fn parse_named_openflow_grant_target(&mut self) -> Result<Option<GrantObjects>, ParserError> {
@@ -25242,6 +25247,7 @@ impl<'a> Parser<'a> {
     fn parse_grant_target_objects(
         &mut self,
         allow_openflow_runtimes: bool,
+        allow_named_http_rule: bool,
     ) -> Result<Option<GrantObjects>, ParserError> {
         let objects = if self.parse_keyword(Keyword::ON) {
             if self.parse_keywords(&[Keyword::ALL, Keyword::TABLES, Keyword::IN, Keyword::SCHEMA]) {
@@ -25472,6 +25478,10 @@ impl<'a> Parser<'a> {
                 })
             } else if let Some(objs) = self.parse_grant_extensible_objects(allow_openflow_runtimes)? {
                 Some(objs)
+            } else if allow_named_http_rule && self.parse_two_word_object("HTTP", "RULE") {
+                self.advance_token();
+                self.advance_token();
+                Some(GrantObjects::HttpRule(self.parse_object_name(false)?))
             } else if self.parse_two_word_object("SNOWFLAKE", "INTELLIGENCE") {
                 self.advance_token();
                 self.advance_token();
@@ -26337,7 +26347,7 @@ impl<'a> Parser<'a> {
             } else {
                 let (privileges, caller) = self.parse_grant_privileges()?;
                 let on_account = self.peek_keywords(&[Keyword::ON, Keyword::ACCOUNT, Keyword::FROM]);
-                let objects = self.parse_grant_or_revoke_target(caller)?;
+                let objects = self.parse_grant_or_revoke_target(caller, false)?;
                 (privileges, caller, on_account, objects)
             };
 

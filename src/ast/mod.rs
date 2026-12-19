@@ -14413,6 +14413,8 @@ pub enum GrantObjects {
     OpenflowDeployment(ObjectName),
     /// Grant privileges on a named Openflow runtime.
     OpenflowRuntime(ObjectName),
+    /// Grant privileges on a named HTTP rule.
+    HttpRule(ObjectName),
     /// Grant privileges on specific views
     Views(Vec<ObjectName>),
     /// Grant privileges on specific materialized views
@@ -14515,6 +14517,7 @@ impl fmt::Display for GrantObjects {
             GrantObjects::OpenflowConnector(name) => write!(f, "OPENFLOW CONNECTOR {name}"),
             GrantObjects::OpenflowDeployment(name) => write!(f, "OPENFLOW DEPLOYMENT {name}"),
             GrantObjects::OpenflowRuntime(name) => write!(f, "OPENFLOW RUNTIME {name}"),
+            GrantObjects::HttpRule(name) => write!(f, "HTTP RULE {name}"),
             GrantObjects::Views(views) => {
                 write!(f, "VIEW {}", display_comma_separated(views))
             }
