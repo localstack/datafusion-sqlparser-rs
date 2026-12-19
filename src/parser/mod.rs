@@ -25491,6 +25491,7 @@ impl<'a> Parser<'a> {
         ),
         ("CONTACTS", &["CONTACTS"], "CONTACT"),
         ("NETWORK RULES", &["NETWORK", "RULES"], "NETWORK_RULE"),
+        ("HTTP RULES", &["HTTP", "RULES"], "HTTP_RULE"),
         ("NOTEBOOKS", &["NOTEBOOKS"], "NOTEBOOK"),
         ("TYPES", &["TYPES"], "TYPE"),
         (
