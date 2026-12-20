@@ -35,6 +35,7 @@ use crate::ast::{
     AlterProcedure, AlterProcedureOperation, AlterRoleOperation, AlterSemanticViewOperation,
     AlterSessionPolicyOperation, AlterSnowflakeSecretOperation, AlterStageOperation,
     AlterStreamlitOperation, AlterTable, AlterTableOperation, AlterTableType, AlterTagOperation,
+    AlterTokenizationPolicyOperation,
     BackupPolicyPhase, BackupSetTargetKind, CatalogRestAuthentication, CatalogRestBlock,
     CatalogRestConfig,
     CatalogSource, CatalogSyncNamespaceMode, CatalogTableFormat, ColumnOption, ColumnPolicy,
@@ -571,6 +572,11 @@ impl SnowflakeDialect {
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::MASKING, Keyword::POLICY]) {
             // ALTER MASKING POLICY
             return Some(parse_alter_masking_policy(parser));
+        }
+
+        if parser.parse_keywords(&[Keyword::ALTER, Keyword::TOKENIZATION, Keyword::POLICY]) {
+            // ALTER TOKENIZATION POLICY
+            return Some(parse_alter_tokenization_policy(parser));
         }
 
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::PASSWORD, Keyword::POLICY]) {
@@ -7938,6 +7944,54 @@ fn parse_alter_masking_policy(parser: &mut Parser) -> Result<Statement, ParserEr
         name,
         operation,
     })
+}
+
+/// Parse `ALTER TOKENIZATION POLICY [IF EXISTS] <name>
+///   { SET COMMENT = '<comment>' | UNSET COMMENT }`
+///
+/// Only the comment forms belong to this statement slice; `SET BODY` is a
+/// separate slice and stays unparsed (rejected) here.
+fn parse_alter_tokenization_policy(parser: &mut Parser) -> Result<Statement, ParserError> {
+    let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
+    let name = parser.parse_object_name(false)?;
+    let operation = if parser.parse_keywords(&[Keyword::SET, Keyword::COMMENT]) {
+        parser.expect_token(&Token::Eq)?;
+        AlterTokenizationPolicyOperation::SetComment {
+            comment: parse_tokenization_comment(parser)?,
+        }
+    } else if parser.parse_keywords(&[Keyword::UNSET, Keyword::COMMENT]) {
+        AlterTokenizationPolicyOperation::UnsetComment
+    } else {
+        return parser.expected_ref(
+            "SET COMMENT or UNSET COMMENT",
+            parser.peek_token_ref(),
+        );
+    };
+    Ok(Statement::AlterTokenizationPolicy {
+        if_exists,
+        name,
+        operation,
+    })
+}
+
+/// Parse the `COMMENT` operand of `ALTER TOKENIZATION POLICY … SET COMMENT`.
+/// A single- or dollar-quoted string is taken verbatim; `NULL` clears the
+/// comment; a bare word is folded to upper case (Snowflake accepts an
+/// unquoted identifier as the comment text).
+fn parse_tokenization_comment(parser: &mut Parser) -> Result<Option<String>, ParserError> {
+    let token = parser.next_token();
+    match token.token {
+        Token::SingleQuotedString(value) => Ok(Some(value)),
+        Token::DollarQuotedString(value) if value.tag.is_none() => Ok(Some(value.value)),
+        Token::Word(word) if word.quote_style.is_none() => {
+            Ok(if word.value.eq_ignore_ascii_case("NULL") {
+                None
+            } else {
+                Some(word.value.to_ascii_uppercase())
+            })
+        }
+        _ => parser.expected("string literal", token),
+    }
 }
 
 /// Parse `DROP MASKING POLICY [IF EXISTS] <name>`
