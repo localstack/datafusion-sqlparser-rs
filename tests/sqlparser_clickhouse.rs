@@ -1698,6 +1698,10 @@ fn parse_select_table_function_settings() {
 fn explain_describe() {
     clickhouse().verified_stmt("DESCRIBE test.table");
     clickhouse().verified_stmt("DESCRIBE TABLE test.table");
+    // `ARTIFACT` is a Snowflake object keyword; ClickHouse keeps treating a
+    // period after it as a qualified table name.
+    clickhouse().verified_stmt("DESCRIBE ARTIFACT.T");
+    clickhouse().verified_stmt("DESC ARTIFACT.T");
 }
 
 #[test]
