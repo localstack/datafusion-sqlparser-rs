@@ -7478,10 +7478,12 @@ pub enum Statement {
         /// Dataset name.
         name: ObjectName,
     },
-    /// CREATE TASK GRAPH <name>.
+    /// CREATE TASK GRAPH <name> [ COMMENT = '<string>' ].
     CreateTaskGraph {
         /// Task graph name.
         name: ObjectName,
+        /// Optional graph comment; `None` when omitted or `COMMENT = NULL`.
+        comment: Option<String>,
     },
     /// ```sql
     /// CREATE [ OR REPLACE ] STREAMLIT [ IF NOT EXISTS ] <name>
@@ -12058,7 +12060,13 @@ impl fmt::Display for Statement {
             Statement::DropDataset { if_exists, name } => write!(
                 f, "DROP DATASET {}{name}", if *if_exists { "IF EXISTS " } else { "" },
             ),
-            Statement::CreateTaskGraph { name } => write!(f, "CREATE TASK GRAPH {name}"),
+            Statement::CreateTaskGraph { name, comment } => {
+                write!(f, "CREATE TASK GRAPH {name}")?;
+                if let Some(comment) = comment {
+                    write!(f, " COMMENT = {}", Value::SingleQuotedString(comment.clone()))?;
+                }
+                Ok(())
+            }
             Statement::CreateStreamlit {
                 or_replace,
                 if_not_exists,
