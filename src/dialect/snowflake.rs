@@ -1133,18 +1133,20 @@ impl SnowflakeDialect {
                         return parser.expected_ref("TASK GRAPH", parser.peek_token_ref());
                     }
                     let name = parser.parse_object_name(false)?;
-                    let mut roots = Vec::new();
-                    let comment = if parser.parse_keyword(Keyword::ROOTS) {
+                    let (roots, comment) = if parser.parse_keyword(Keyword::ROOTS) {
                         parser.expect_token(&Token::Eq)?;
                         parser.expect_token(&Token::LParen)?;
-                        roots.push(parser.parse_object_name(false)?);
+                        let roots = parser.parse_comma_separated0(
+                            |parser| parser.parse_object_name(false),
+                            Token::RParen,
+                        )?;
                         parser.expect_token(&Token::RParen)?;
-                        None
+                        (roots, None)
                     } else if parser.parse_keyword(Keyword::COMMENT) {
                         parser.expect_token(&Token::Eq)?;
-                        parse_task_graph_comment(parser)?
+                        (Vec::new(), parse_task_graph_comment(parser)?)
                     } else {
-                        None
+                        (Vec::new(), None)
                     };
                     if !matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
                         return parser.expected_ref("end of statement", parser.peek_token_ref());
