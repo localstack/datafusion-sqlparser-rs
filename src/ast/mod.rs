@@ -7492,9 +7492,12 @@ pub enum Statement {
         name: ObjectName,
     },
     /// ```sql
-    /// CREATE TASK GRAPH <name> [ ROOTS = ( <root> ) | COMMENT = '<string>' ]
+    /// CREATE TASK GRAPH [ IF NOT EXISTS ] <name>
+    ///   [ ROOTS = ( <root> ) ] [ COMMENT = '<string>' ]
     /// ```
     CreateTaskGraph {
+        /// `IF NOT EXISTS` flag.
+        if_not_exists: bool,
         /// Task graph name.
         name: ObjectName,
         /// Root task names attached to the graph.
@@ -12088,8 +12091,17 @@ impl fmt::Display for Statement {
             Statement::DropDataset { if_exists, name } => write!(
                 f, "DROP DATASET {}{name}", if *if_exists { "IF EXISTS " } else { "" },
             ),
-            Statement::CreateTaskGraph { name, roots, comment } => {
-                write!(f, "CREATE TASK GRAPH {name}")?;
+            Statement::CreateTaskGraph {
+                if_not_exists,
+                name,
+                roots,
+                comment,
+            } => {
+                write!(
+                    f,
+                    "CREATE TASK GRAPH {}{name}",
+                    if *if_not_exists { "IF NOT EXISTS " } else { "" }
+                )?;
                 if !roots.is_empty() {
                     write!(f, " ROOTS = ({})", display_comma_separated(roots))?;
                 }
