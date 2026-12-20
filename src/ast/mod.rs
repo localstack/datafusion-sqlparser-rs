@@ -80,6 +80,7 @@ pub use self::ddl::{
     AlterRowAccessPolicyOperation, AlterSchema, AlterSchemaOperation, AlterSemanticViewOperation,
     AlterSessionPolicyOperation, AlterSnowflakeSecretOperation, AlterTable, AlterTableAlgorithm,
     AlterTableLock, AlterTableOperation, AlterTableType, AlterTagOperation, AlterTextSearch,
+    AlterTokenizationPolicyOperation,
     IcebergTableProperty, IcebergTablePropertyListDiagnostic, IcebergTablePropertyListError,
     AlterTextSearchOperation, AlterTextSearchOption, AlterTrigger, AlterTriggerOperation,
     AlterType, AlterTypeAddValue, AlterTypeAddValuePosition, AlterTypeOperation, AlterTypeRename,
@@ -6643,6 +6644,18 @@ pub enum Statement {
         operation: AlterMaskingPolicyOperation,
     },
     /// ```sql
+    /// ALTER TOKENIZATION POLICY [IF EXISTS] <name>
+    ///   { SET COMMENT = '<comment>' | UNSET COMMENT }
+    /// ```
+    AlterTokenizationPolicy {
+        /// `IF EXISTS` flag.
+        if_exists: bool,
+        /// Policy name.
+        name: ObjectName,
+        /// The operation to apply.
+        operation: AlterTokenizationPolicyOperation,
+    },
+    /// ```sql
     /// DROP MASKING POLICY [IF EXISTS] <name>
     /// ```
     DropMaskingPolicy {
@@ -11409,6 +11422,17 @@ impl fmt::Display for Statement {
                 write!(
                     f,
                     "ALTER MASKING POLICY {if_exists}{name} {operation}",
+                    if_exists = if *if_exists { "IF EXISTS " } else { "" },
+                )
+            }
+            Statement::AlterTokenizationPolicy {
+                if_exists,
+                name,
+                operation,
+            } => {
+                write!(
+                    f,
+                    "ALTER TOKENIZATION POLICY {if_exists}{name} {operation}",
                     if_exists = if *if_exists { "IF EXISTS " } else { "" },
                 )
             }

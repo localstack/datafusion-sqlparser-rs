@@ -1994,6 +1994,37 @@ impl fmt::Display for AlterMaskingPolicyOperation {
     }
 }
 
+/// An operation on a tokenization policy in an `ALTER TOKENIZATION POLICY`
+/// statement.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum AlterTokenizationPolicyOperation {
+    /// `SET COMMENT = '<comment>'`; `None` is `SET COMMENT = NULL`, which
+    /// clears the comment but remains a `SET` (a Use, not a Remove).
+    SetComment {
+        /// The replacement comment text.
+        comment: Option<String>,
+    },
+    /// `UNSET COMMENT`
+    UnsetComment,
+}
+
+impl fmt::Display for AlterTokenizationPolicyOperation {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::SetComment {
+                comment: Some(comment),
+            } => {
+                let comment = comment.replace('\\', r"\\");
+                write!(f, "SET COMMENT = '{}'", escape_single_quote_string(&comment))
+            }
+            Self::SetComment { comment: None } => write!(f, "SET COMMENT = NULL"),
+            Self::UnsetComment => write!(f, "UNSET COMMENT"),
+        }
+    }
+}
+
 /// An operation on a password policy in an `ALTER PASSWORD POLICY` statement.
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
