@@ -1100,6 +1100,7 @@ define_keywords!(
     ROLLBACK,
     ROLLUP,
     ROOT,
+    ROOTS,
     ROTATE,
     ROUTINE,
     ROUTINES,
