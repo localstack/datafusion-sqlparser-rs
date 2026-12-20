@@ -7478,10 +7478,14 @@ pub enum Statement {
         /// Dataset name.
         name: ObjectName,
     },
-    /// CREATE TASK GRAPH <name> [ COMMENT = '<string>' ].
+    /// ```sql
+    /// CREATE TASK GRAPH <name> [ ROOTS = ( <root> ) | COMMENT = '<string>' ]
+    /// ```
     CreateTaskGraph {
         /// Task graph name.
         name: ObjectName,
+        /// Root task names attached to the graph.
+        roots: Vec<ObjectName>,
         /// Optional graph comment; `None` when omitted or `COMMENT = NULL`.
         comment: Option<String>,
     },
@@ -12060,8 +12064,11 @@ impl fmt::Display for Statement {
             Statement::DropDataset { if_exists, name } => write!(
                 f, "DROP DATASET {}{name}", if *if_exists { "IF EXISTS " } else { "" },
             ),
-            Statement::CreateTaskGraph { name, comment } => {
+            Statement::CreateTaskGraph { name, roots, comment } => {
                 write!(f, "CREATE TASK GRAPH {name}")?;
+                if !roots.is_empty() {
+                    write!(f, " ROOTS = ({})", display_comma_separated(roots))?;
+                }
                 if let Some(comment) = comment {
                     write!(f, " COMMENT = {}", Value::SingleQuotedString(comment.clone()))?;
                 }
