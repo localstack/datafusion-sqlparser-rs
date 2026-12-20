@@ -1133,10 +1133,16 @@ impl SnowflakeDialect {
                         return parser.expected_ref("TASK GRAPH", parser.peek_token_ref());
                     }
                     let name = parser.parse_object_name(false)?;
+                    let comment = if parser.parse_keyword(Keyword::COMMENT) {
+                        parser.expect_token(&Token::Eq)?;
+                        parse_task_graph_comment(parser)?
+                    } else {
+                        None
+                    };
                     if !matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
                         return parser.expected_ref("end of statement", parser.peek_token_ref());
                     }
-                    Ok(Statement::CreateTaskGraph { name })
+                    Ok(Statement::CreateTaskGraph { name, comment })
                 }) {
                     Ok(Some(statement)) => return Some(Ok(statement)),
                     Ok(None) => (),
@@ -2672,6 +2678,25 @@ impl Dialect for SnowflakeDialect {
     fn supports_add_column_if_not_exists(&self) -> bool {
         true
     }
+}
+
+/// Parse the optional `COMMENT = '<string>'` value of `CREATE TASK GRAPH`.
+/// `NULL` clears the comment; anything else is a syntax error, so the
+/// non-string forms Snowflake rejects with `001008` are rejected before this
+/// parser sees them (`crates/parser/src/task_graph.rs`).
+fn parse_task_graph_comment(
+    parser: &mut Parser,
+) -> Result<Option<String>, ParserError> {
+    if parser.parse_keyword(Keyword::NULL) {
+        return Ok(None);
+    }
+    if matches!(
+        parser.peek_token_ref().token,
+        Token::SingleQuotedString(_) | Token::DollarQuotedString(_)
+    ) {
+        return Ok(Some(parser.parse_comment_value()?));
+    }
+    parser.expected("string literal", parser.peek_token())
 }
 
 // Peeks ahead to identify tokens that are expected after
