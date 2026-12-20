@@ -651,6 +651,7 @@ impl Spanned for Statement {
             Statement::ShowRowAccessPolicies { .. } => Span::empty(),
             Statement::CreateMaskingPolicy { .. } => Span::empty(),
             Statement::AlterMaskingPolicy { .. } => Span::empty(),
+            Statement::AlterTokenizationPolicy { .. } => Span::empty(),
             Statement::DropMaskingPolicy { .. } => Span::empty(),
             Statement::DescribeMaskingPolicy { .. } => Span::empty(),
             Statement::ShowMaskingPolicies { .. } => Span::empty(),

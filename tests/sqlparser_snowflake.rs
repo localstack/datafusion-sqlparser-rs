@@ -10212,6 +10212,76 @@ fn parse_snowflake_alter_masking_policy() {
 }
 
 #[test]
+fn parse_snowflake_alter_tokenization_policy() {
+    match snowflake().verified_stmt("ALTER TOKENIZATION POLICY p SET COMMENT = 'c'") {
+        Statement::AlterTokenizationPolicy {
+            if_exists,
+            name,
+            operation,
+        } => {
+            assert!(!if_exists);
+            assert_eq!("p", name.to_string());
+            assert_eq!(
+                AlterTokenizationPolicyOperation::SetComment {
+                    comment: Some("c".to_string()),
+                },
+                operation
+            );
+        }
+        other => panic!("expected AlterTokenizationPolicy, got {other:?}"),
+    }
+
+    let canonical = r"ALTER TOKENIZATION POLICY p SET COMMENT = 'C:\\tmp\\''archive\\'";
+    for sql in [
+        canonical,
+        r"ALTER TOKENIZATION POLICY p SET COMMENT = $$C:\tmp\'archive\$$",
+    ] {
+        match snowflake().one_statement_parses_to(sql, canonical) {
+            Statement::AlterTokenizationPolicy { operation, .. } => assert_eq!(
+                AlterTokenizationPolicyOperation::SetComment {
+                    comment: Some(r"C:\tmp\'archive\".to_string()),
+                },
+                operation
+            ),
+            other => panic!("expected AlterTokenizationPolicy, got {other:?}"),
+        }
+    }
+
+    match snowflake().verified_stmt("ALTER TOKENIZATION POLICY IF EXISTS p UNSET COMMENT") {
+        Statement::AlterTokenizationPolicy {
+            if_exists,
+            operation,
+            ..
+        } => {
+            assert!(if_exists);
+            assert_eq!(AlterTokenizationPolicyOperation::UnsetComment, operation);
+        }
+        other => panic!("expected AlterTokenizationPolicy, got {other:?}"),
+    }
+
+    match snowflake().verified_stmt("ALTER TOKENIZATION POLICY p SET COMMENT = NULL") {
+        Statement::AlterTokenizationPolicy { operation, .. } => assert_eq!(
+            AlterTokenizationPolicyOperation::SetComment { comment: None },
+            operation
+        ),
+        other => panic!("expected AlterTokenizationPolicy, got {other:?}"),
+    }
+
+    match snowflake().one_statement_parses_to(
+        "ALTER TOKENIZATION POLICY p SET COMMENT = unknown_value",
+        "ALTER TOKENIZATION POLICY p SET COMMENT = 'UNKNOWN_VALUE'",
+    ) {
+        Statement::AlterTokenizationPolicy { operation, .. } => assert_eq!(
+            AlterTokenizationPolicyOperation::SetComment {
+                comment: Some("UNKNOWN_VALUE".to_string()),
+            },
+            operation
+        ),
+        other => panic!("expected AlterTokenizationPolicy, got {other:?}"),
+    }
+}
+
+#[test]
 fn parse_snowflake_drop_masking_policy() {
     match snowflake().verified_stmt("DROP MASKING POLICY p") {
         Statement::DropMaskingPolicy { if_exists, name } => {
