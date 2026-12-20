@@ -1138,26 +1138,52 @@ impl SnowflakeDialect {
                     if !parser.parse_keywords(&[Keyword::TASK, Keyword::GRAPH]) {
                         return parser.expected_ref("TASK GRAPH", parser.peek_token_ref());
                     }
+                    let if_not_exists =
+                        parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
                     let name = parser.parse_object_name(false)?;
-                    let (roots, comment) = if parser.parse_keyword(Keyword::ROOTS) {
-                        parser.expect_token(&Token::Eq)?;
-                        parser.expect_token(&Token::LParen)?;
-                        let roots = parser.parse_comma_separated0(
-                            |parser| parser.parse_object_name(false),
-                            Token::RParen,
-                        )?;
-                        parser.expect_token(&Token::RParen)?;
-                        (roots, None)
-                    } else if parser.parse_keyword(Keyword::COMMENT) {
-                        parser.expect_token(&Token::Eq)?;
-                        (Vec::new(), parse_task_graph_comment(parser)?)
-                    } else {
-                        (Vec::new(), None)
-                    };
+                    let mut roots = None;
+                    let mut comment = None;
+                    let mut comment_seen = false;
+                    // Clause keywords are recognized one at a time so ROOTS and
+                    // COMMENT compose in one statement and later CREATE clauses
+                    // slot in here instead of bypassing the AST. Each clause is
+                    // accepted at most once: a duplicate is left unconsumed for
+                    // the end-of-statement check instead of silently appending
+                    // a second root or replacing the comment.
+                    loop {
+                        if parser.peek_keyword(Keyword::ROOTS) {
+                            if roots.is_some() {
+                                break;
+                            }
+                            parser.next_token();
+                            parser.expect_token(&Token::Eq)?;
+                            parser.expect_token(&Token::LParen)?;
+                            roots = Some(parser.parse_comma_separated0(
+                                |parser| parser.parse_object_name(false),
+                                Token::RParen,
+                            )?);
+                            parser.expect_token(&Token::RParen)?;
+                        } else if parser.peek_keyword(Keyword::COMMENT) {
+                            if comment_seen {
+                                break;
+                            }
+                            parser.next_token();
+                            comment_seen = true;
+                            parser.expect_token(&Token::Eq)?;
+                            comment = parse_task_graph_comment(parser)?;
+                        } else {
+                            break;
+                        }
+                    }
                     if !matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
                         return parser.expected_ref("end of statement", parser.peek_token_ref());
                     }
-                    Ok(Statement::CreateTaskGraph { name, roots, comment })
+                    Ok(Statement::CreateTaskGraph {
+                        if_not_exists,
+                        name,
+                        roots: roots.unwrap_or_default(),
+                        comment,
+                    })
                 }) {
                     Ok(Some(statement)) => return Some(Ok(statement)),
                     Ok(None) => (),
