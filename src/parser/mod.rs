@@ -20684,6 +20684,55 @@ impl<'a> Parser<'a> {
                             table_type: None,
                         });
                     }
+                    // `DESC[RIBE] ARTIFACT <name>` takes exactly one unquoted
+                    // (non-keyword) or double-quoted identifier and nothing
+                    // after it. Snowflake-only: ClickHouse's `DESCRIBE
+                    // schema.table` must keep parsing as a table description.
+                    // A bare `DESCRIBE ARTIFACT` describes a table named
+                    // ARTIFACT, `DESCRIBE ARTIFACT REPOSITORY` is a different
+                    // statement, and a period directly after `ARTIFACT`
+                    // belongs to a qualified table name (`ARTIFACT.T`), so
+                    // none of them enter this branch.
+                    if dialect_of!(self is SnowflakeDialect)
+                        && self.peek_keyword(Keyword::ARTIFACT)
+                    {
+                        let next = self.peek_nth_token(1);
+                        let is_repository = matches!(
+                            &next.token,
+                            Token::Word(word) if word.keyword == Keyword::REPOSITORY
+                        );
+                        if !matches!(
+                            next.token,
+                            Token::EOF | Token::SemiColon | Token::Period
+                        ) && !is_repository
+                        {
+                            self.expect_keyword(Keyword::ARTIFACT)?;
+                            let token = self.next_token();
+                            let ident = match &token.token {
+                                Token::Word(word)
+                                    if word.quote_style.is_some()
+                                        || (word.keyword == Keyword::NoKeyword
+                                            && !word.value.eq_ignore_ascii_case("IDENTIFIER")) =>
+                                {
+                                    word.clone().into_ident(token.span)
+                                }
+                                _ => return Err(ParserError::UnexpectedTokens(vec![token])),
+                            };
+                            // A qualification after an otherwise valid name
+                            // (`ARTIFACT schema.name`) is rejected at the
+                            // period, matching Cloud's positioned syntax error.
+                            let trailing = self.peek_token();
+                            if !matches!(trailing.token, Token::EOF | Token::SemiColon) {
+                                return Err(ParserError::UnexpectedTokens(vec![trailing]));
+                            }
+                            return Ok(Statement::DescribeObject {
+                                describe_alias,
+                                object_type: DescribeObjectType::Artifact,
+                                object_name: ObjectName(vec![ObjectNamePart::Identifier(ident)]),
+                                table_type: None,
+                            });
+                        }
+                    }
                     // `DESCRIBE TABLE STREAM <name>` is not valid Snowflake
                     // syntax (a client such as sqlglot may emit it). Real
                     // Snowflake consumes the whole statement and then reports an
