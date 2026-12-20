@@ -4543,6 +4543,20 @@ fn test_parse_position() {
 fn explain_describe() {
     snowflake().verified_stmt("DESCRIBE test.table");
     snowflake().verified_stmt("DESCRIBE TABLE test.table");
+
+    for sql in ["DESC ARTIFACT.T", "DESCRIBE ARTIFACT.T"] {
+        match snowflake().verified_stmt(sql) {
+            Statement::ExplainTable {
+                has_table_keyword,
+                table_name,
+                ..
+            } => {
+                assert!(!has_table_keyword);
+                assert_eq!("ARTIFACT.T", table_name.to_string());
+            }
+            other => panic!("expected ExplainTable for {sql}, got {other:?}"),
+        }
+    }
 }
 
 #[test]

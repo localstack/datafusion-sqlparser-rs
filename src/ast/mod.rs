@@ -16034,6 +16034,10 @@ pub enum DescribeObjectType {
     /// name carries the numeric transaction id rather than an identifier.
     /// <https://docs.snowflake.com/en/sql-reference/sql/desc-transaction>
     Transaction,
+    /// `ARTIFACT` (Snowflake Intelligence artifact) — `DESC[RIBE] ARTIFACT
+    /// <name>`, a single-part identifier.
+    /// <https://docs.snowflake.com/en/sql-reference/sql/desc-artifact>
+    Artifact,
 }
 
 impl fmt::Display for DescribeObjectType {
@@ -16055,6 +16059,7 @@ impl fmt::Display for DescribeObjectType {
             DescribeObjectType::Alert => "ALERT",
             DescribeObjectType::User => "USER",
             DescribeObjectType::Transaction => "TRANSACTION",
+            DescribeObjectType::Artifact => "ARTIFACT",
         })
     }
 }
