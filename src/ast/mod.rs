@@ -61,7 +61,7 @@ pub use self::dcl::{
     AlterDatabaseRoleOperation, AlterDefaultPrivileges, AlterDefaultPrivilegesOperation,
     AlterRoleOperation, CreateRole, DefaultPrivilegesObjectType, DefaultPrivilegesOption, Grant,
     GrantRole, ResetConfig, Revoke, RevokeRole, RoleGrantExpiry, RoleGrantOption,
-    RoleGrantOptionValue, RoleGrantTiming, RoleKeyword, RoleOption, SecondaryRoles, SetConfigValue,
+    RoleGrantOptionValue, RoleGrantTiming, RoleKeyword, RoleOption, SecondaryRoles,
     Use,
 };
 pub use self::ddl::{
