@@ -35,7 +35,7 @@ use crate::ast::{
     AlterProcedure, AlterProcedureOperation, AlterRoleOperation, AlterSemanticViewOperation,
     AlterSessionPolicyOperation, AlterSnowflakeSecretOperation, AlterStageOperation,
     AlterStreamlitOperation, AlterTable, AlterTableOperation, AlterTableType, AlterTagOperation,
-    AlterTokenizationPolicyOperation,
+    AlterTaskGraphOperation, AlterTokenizationPolicyOperation,
     BackupPolicyPhase, BackupSetTargetKind, CatalogRestAuthentication, CatalogRestBlock,
     CatalogRestConfig,
     CatalogSource, CatalogSyncNamespaceMode, CatalogTableFormat, ColumnOption, ColumnPolicy,
@@ -230,6 +230,36 @@ impl SnowflakeDialect {
             if let Ok(Some(stmt)) = parser.maybe_parse(parse_fetch_into) {
                 return Some(Ok(stmt));
             }
+        }
+
+        // ALTER TASK GRAPH [ IF EXISTS ] <name> { SET COMMENT = <value> | UNSET COMMENT }.
+        // Only the complete graph form wins over a classic task whose name
+        // starts with GRAPH; every other shape falls through to classic
+        // ALTER TASK, which resolves the name GRAPH as a task.
+        if let Ok(Some(statement)) = parser.maybe_parse(|parser| {
+            parser.expect_keywords(&[Keyword::ALTER, Keyword::TASK, Keyword::GRAPH])?;
+            let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
+            let name = parser.parse_object_name(false)?;
+            let operation = if parser.parse_keyword(Keyword::SET) {
+                parser.expect_keyword(Keyword::COMMENT)?;
+                parser.expect_token(&Token::Eq)?;
+                AlterTaskGraphOperation::SetComment(parse_task_graph_comment(parser)?)
+            } else if parser.parse_keyword(Keyword::UNSET) {
+                parser.expect_keyword(Keyword::COMMENT)?;
+                AlterTaskGraphOperation::UnsetComment
+            } else {
+                return parser.expected("SET or UNSET after ALTER TASK GRAPH", parser.peek_token());
+            };
+            if !matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
+                return parser.expected_ref("end of statement", parser.peek_token_ref());
+            }
+            Ok(Statement::AlterTaskGraph {
+                if_exists,
+                name,
+                operation,
+            })
+        }) {
+            return Some(Ok(statement));
         }
 
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::DYNAMIC, Keyword::TABLE]) {
