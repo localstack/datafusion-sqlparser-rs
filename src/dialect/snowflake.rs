@@ -9301,6 +9301,7 @@ fn parse_feature_statement(parser: &mut Parser) -> Option<Result<Statement, Pars
         word_at(on, "ON") && word_at(on + 1, "TASK")
     };
     let dataset_version = word_at(0, "ALTER") && word_at(1, "DATASET");
+    let artifact = word_at(0, "DROP") && word_at(1, "ARTIFACT");
     let listing = word_at(object, "LISTING")
         || word_at(object, "LISTINGS")
         || ((word_at(object, "EXTERNAL") || word_at(object, "ORGANIZATION"))
@@ -9326,6 +9327,7 @@ fn parse_feature_statement(parser: &mut Parser) -> Option<Result<Statement, Pars
             && !cortex
             && !network_policy
             && !dataset_version
+            && !artifact
             && !listing
             && !experiment
             && !task_grant
@@ -9337,6 +9339,9 @@ fn parse_feature_statement(parser: &mut Parser) -> Option<Result<Statement, Pars
     }
     if dataset_version {
         return Some(parse_dataset_version(parser));
+    }
+    if artifact {
+        return Some(parse_drop_artifact(parser));
     }
     Some(parse_feature_sql(parser).map(|sql| {
         if postgres || grant {
@@ -9355,6 +9360,28 @@ fn parse_feature_statement(parser: &mut Parser) -> Option<Result<Statement, Pars
             Statement::ExternalAgent { sql }
         }
     }))
+}
+
+fn parse_drop_artifact(parser: &mut Parser) -> Result<Statement, ParserError> {
+    parser.expect_keyword(Keyword::DROP)?;
+    parser.expect_keyword(Keyword::ARTIFACT)?;
+    let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
+    let token = parser.next_token();
+    let name = match token.token {
+        Token::Word(word) => word.into_ident(token.span),
+        other => {
+            return Err(ParserError::UnexpectedTokens(vec![TokenWithSpan::at(
+                other,
+                token.span.start,
+                token.span.end,
+            )]))
+        }
+    };
+    let next = parser.peek_token_ref();
+    if !matches!(next.token, Token::EOF | Token::SemiColon) {
+        return Err(ParserError::UnexpectedTokens(vec![next.clone()]));
+    }
+    Ok(Statement::DropArtifact { if_exists, name })
 }
 
 fn parse_dataset_version(parser: &mut Parser) -> Result<Statement, ParserError> {
