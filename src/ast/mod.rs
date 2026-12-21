@@ -7506,6 +7506,17 @@ pub enum Statement {
         comment: Option<String>,
     },
     /// ```sql
+    /// ALTER TASK GRAPH [ IF EXISTS ] <name> { SET COMMENT = '<string>' | UNSET COMMENT }
+    /// ```
+    AlterTaskGraph {
+        /// `IF EXISTS` flag.
+        if_exists: bool,
+        /// Task graph name.
+        name: ObjectName,
+        /// Staged graph mutation.
+        operation: AlterTaskGraphOperation,
+    },
+    /// ```sql
     /// CREATE [ OR REPLACE ] STREAMLIT [ IF NOT EXISTS ] <name>
     ///   [ FROM '<source>' ] [ <property> = <value> ... ]
     /// ```
@@ -12110,6 +12121,15 @@ impl fmt::Display for Statement {
                 }
                 Ok(())
             }
+            Statement::AlterTaskGraph {
+                if_exists,
+                name,
+                operation,
+            } => write!(
+                f,
+                "ALTER TASK GRAPH {}{name} {operation}",
+                if *if_exists { "IF EXISTS " } else { "" },
+            ),
             Statement::CreateStreamlit {
                 or_replace,
                 if_not_exists,
@@ -19380,6 +19400,33 @@ impl fmt::Display for AlterAccountOperation {
             AlterAccountOperation::RenameTo { new_name } => {
                 write!(f, "RENAME TO {new_name}")
             }
+        }
+    }
+}
+
+/// Operation for [`Statement::AlterTaskGraph`].
+///
+/// See <https://docs.snowflake.com/en/sql-reference/sql/alter-task-graph>.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum AlterTaskGraphOperation {
+    /// `SET COMMENT = '<string>'`; `None` for `COMMENT = NULL`, which clears it.
+    SetComment(Option<String>),
+    /// `UNSET COMMENT`
+    UnsetComment,
+}
+
+impl fmt::Display for AlterTaskGraphOperation {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            AlterTaskGraphOperation::SetComment(Some(comment)) => write!(
+                f,
+                "SET COMMENT = {}",
+                Value::SingleQuotedString(comment.clone())
+            ),
+            AlterTaskGraphOperation::SetComment(None) => write!(f, "SET COMMENT = NULL"),
+            AlterTaskGraphOperation::UnsetComment => write!(f, "UNSET COMMENT"),
         }
     }
 }

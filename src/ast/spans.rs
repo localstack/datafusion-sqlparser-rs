@@ -741,6 +741,7 @@ impl Spanned for Statement {
             Statement::CreateStreamlit { .. } => Span::empty(),
             Statement::CreateDataset { .. } | Statement::DropDataset { .. } => Span::empty(),
             Statement::CreateTaskGraph { name, .. } => name.span(),
+            Statement::AlterTaskGraph { name, .. } => name.span(),
             Statement::DropStreamlit { .. } => Span::empty(),
             Statement::DescribeStreamlit { .. } => Span::empty(),
             Statement::DescribeType { name } => name.span(),
