@@ -7503,7 +7503,8 @@ pub enum Statement {
     },
     /// ```sql
     /// CREATE [ OR REPLACE ] TASK GRAPH [ IF NOT EXISTS ] <name>
-    ///   [ ROOTS = ( <root> ) | COMMENT = '<string>' ]
+    ///   [ SCHEDULE = '<schedule>' ]
+    ///   [ ROOTS = ( <root> ) ] [ COMMENT = '<string>' ] [ WHEN <expr> ]
     /// ```
     CreateTaskGraph {
         /// Replace an existing graph with a new identity.
@@ -7516,6 +7517,10 @@ pub enum Statement {
         roots: Vec<ObjectName>,
         /// Optional graph comment; `None` when omitted or `COMMENT = NULL`.
         comment: Option<String>,
+        /// Optional graph schedule string; `None` when omitted or `SCHEDULE = NULL`.
+        schedule: Option<String>,
+        /// Optional graph-level `WHEN` condition; `None` when omitted.
+        when_condition: Option<Expr>,
     },
     /// ```sql
     /// ALTER TASK GRAPH [ IF EXISTS ] <name> { SET COMMENT = '<string>' | UNSET COMMENT }
@@ -12123,6 +12128,8 @@ impl fmt::Display for Statement {
                 name,
                 roots,
                 comment,
+                schedule,
+                when_condition,
             } => {
                 write!(
                     f,
@@ -12130,11 +12137,21 @@ impl fmt::Display for Statement {
                     if *or_replace { "OR REPLACE " } else { "" },
                     if *if_not_exists { "IF NOT EXISTS " } else { "" },
                 )?;
+                if let Some(schedule) = schedule {
+                    write!(
+                        f,
+                        " SCHEDULE = {}",
+                        Value::SingleQuotedString(schedule.clone())
+                    )?;
+                }
                 if !roots.is_empty() {
                     write!(f, " ROOTS = ({})", display_comma_separated(roots))?;
                 }
                 if let Some(comment) = comment {
                     write!(f, " COMMENT = {}", Value::SingleQuotedString(comment.clone()))?;
+                }
+                if let Some(condition) = when_condition {
+                    write!(f, " WHEN {condition}")?;
                 }
                 Ok(())
             }
