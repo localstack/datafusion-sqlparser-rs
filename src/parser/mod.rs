@@ -28094,7 +28094,19 @@ impl<'a> Parser<'a> {
         } else if self.parse_keywords(&[Keyword::SKIP, Keyword::LOCKED]) {
             Some(NonBlock::SkipLocked)
         } else if self.dialect.supports_for_update_wait() && self.parse_keyword(Keyword::WAIT) {
-            Some(NonBlock::Wait(self.parse_number_value()?))
+            // Snowflake accepts only an unsigned integer literal here; the
+            // shared upstream parse also admits fractions, placeholders and
+            // overflowing integers, which Snowflake rejects at parse time.
+            let value = if dialect_of!(self is SnowflakeDialect) {
+                let number = Self::parse_number_literal(
+                    self.parse_literal_uint()?.to_string(),
+                    Span::empty().start,
+                )?;
+                Value::Number(number, false).into()
+            } else {
+                self.parse_number_value()?
+            };
+            Some(NonBlock::Wait(value))
         } else {
             None
         };

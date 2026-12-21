@@ -12099,16 +12099,54 @@ fn test_lock_wait() {
 
     dialects.verified_query("SELECT * FROM student WHERE id = 1 FOR UPDATE WAIT 0");
 
+    let upstream =
+        all_dialects_where(|d| d.supports_for_update_wait() && !d.is::<SnowflakeDialect>());
     assert_eq!(
-        dialects.parse_sql_statements("SELECT * FROM student FOR UPDATE WAIT"),
+        upstream.parse_sql_statements("SELECT * FROM student FOR UPDATE WAIT"),
         Err(ParserError::ParserError(
             "Expected: a value, found: EOF".into()
         ))
     );
     assert_eq!(
-        dialects.parse_sql_statements("SELECT * FROM student FOR UPDATE WAIT 'x'"),
+        upstream.parse_sql_statements("SELECT * FROM student FOR UPDATE WAIT 'x'"),
         Err(ParserError::ParserError(
             "Expected: literal number, found: 'x'".into()
+        ))
+    );
+
+    // Snowflake keeps the fork's unsigned-integer-literal grammar: fractions,
+    // placeholders and overflowing integers are rejected at parse time rather
+    // than admitted into the AST.
+    let snowflake = TestedDialects::new(vec![Box::new(SnowflakeDialect {})]);
+    assert_eq!(
+        snowflake.parse_sql_statements("SELECT * FROM student FOR UPDATE WAIT"),
+        Err(ParserError::ParserError(
+            "Expected: literal int, found: EOF".into()
+        ))
+    );
+    assert_eq!(
+        snowflake.parse_sql_statements("SELECT * FROM student FOR UPDATE WAIT 'x'"),
+        Err(ParserError::ParserError(
+            "Expected: literal int, found: 'x'".into()
+        ))
+    );
+    assert_eq!(
+        snowflake.parse_sql_statements("SELECT * FROM student FOR UPDATE WAIT ?"),
+        Err(ParserError::ParserError(
+            "Expected: literal int, found: ?".into()
+        ))
+    );
+    assert_eq!(
+        snowflake.parse_sql_statements("SELECT * FROM student FOR UPDATE WAIT 1.5"),
+        Err(ParserError::ParserError(
+            "Could not parse '1.5' as u64: invalid digit found in string".into()
+        ))
+    );
+    assert_eq!(
+        snowflake.parse_sql_statements("SELECT * FROM student FOR UPDATE WAIT 99999999999999999999"),
+        Err(ParserError::ParserError(
+            "Could not parse '99999999999999999999' as u64: number too large to fit in target type"
+                .into()
         ))
     );
     assert_eq!(
