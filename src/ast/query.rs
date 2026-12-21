@@ -1980,11 +1980,13 @@ impl fmt::Display for TableSampleQuantity {
 }
 
 /// The table sample method names
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 /// Sampling method used by `TABLESAMPLE`.
 pub enum TableSampleMethod {
+    /// A quoted user-defined sampling method.
+    Named(Ident),
     /// `ROW` sampling method.
     Row,
     /// `BERNOULLI` sampling method.
@@ -2004,6 +2006,7 @@ pub enum TableSampleMethod {
 impl fmt::Display for TableSampleMethod {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            TableSampleMethod::Named(name) => write!(f, "{name}"),
             TableSampleMethod::Bernoulli => write!(f, "BERNOULLI"),
             TableSampleMethod::Row => write!(f, "ROW"),
             TableSampleMethod::System => write!(f, "SYSTEM"),
@@ -2430,7 +2433,12 @@ impl fmt::Display for TableFactor {
                         parenthesized: false,
                     }) => write!(f, "ONLY {name}")?,
                     Some(TableInheritance::IncludeDescendants) => write!(f, "{name} *")?,
-                    None => name.fmt(f)?,
+                    None => {
+                        #[cfg(feature = "std")]
+                        super::table_locations::write_name(name, f)?;
+                        #[cfg(not(feature = "std"))]
+                        name.fmt(f)?;
+                    }
                 }
                 if let Some(json_path) = json_path {
                     json_path.fmt(f)?;
