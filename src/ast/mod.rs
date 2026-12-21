@@ -7544,7 +7544,10 @@ pub enum Statement {
     /// ```sql
     /// CREATE [ OR REPLACE ] TASK GRAPH [ IF NOT EXISTS ] <name>
     ///   [ SCHEDULE = '<schedule>' ]
-    ///   [ ROOTS = ( <root> ) ] [ COMMENT = '<string>' ] [ WHEN <expr> ]
+    ///   [ ROOTS = ( <root> ) | OVERLAP_POLICY = <policy>
+    ///     | TASK_AUTO_RETRY_ATTEMPTS = <count>
+    ///     | SUSPEND_TASK_AFTER_NUM_FAILURES = <count>
+    ///     | COMMENT = '<string>' ] [ WHEN <expr> ]
     /// ```
     CreateTaskGraph {
         /// Replace an existing graph with a new identity.
@@ -7555,6 +7558,13 @@ pub enum Statement {
         name: ObjectName,
         /// Root task names attached to the graph.
         roots: Vec<ObjectName>,
+        /// Staged overlap policy; `None` when omitted or explicitly `NULL`.
+        overlap_policy: Option<TaskGraphPropertyValue>,
+        /// Staged automatic retry attempts; `None` when omitted or `NULL`.
+        task_auto_retry_attempts: Option<TaskGraphPropertyValue>,
+        /// Staged consecutive-failure suspension count; `None` when omitted
+        /// or `NULL`.
+        suspend_task_after_num_failures: Option<TaskGraphPropertyValue>,
         /// Optional graph comment; `None` when omitted or `COMMENT = NULL`.
         comment: Option<String>,
         /// Optional graph schedule string; `None` when omitted or `SCHEDULE = NULL`.
@@ -12168,6 +12178,9 @@ impl fmt::Display for Statement {
                 if_not_exists,
                 name,
                 roots,
+                overlap_policy,
+                task_auto_retry_attempts,
+                suspend_task_after_num_failures,
                 comment,
                 schedule,
                 when_condition,
@@ -12187,6 +12200,15 @@ impl fmt::Display for Statement {
                 }
                 if !roots.is_empty() {
                     write!(f, " ROOTS = ({})", display_comma_separated(roots))?;
+                }
+                if let Some(policy) = overlap_policy {
+                    write!(f, " OVERLAP_POLICY = {policy}")?;
+                }
+                if let Some(attempts) = task_auto_retry_attempts {
+                    write!(f, " TASK_AUTO_RETRY_ATTEMPTS = {attempts}")?;
+                }
+                if let Some(failures) = suspend_task_after_num_failures {
+                    write!(f, " SUSPEND_TASK_AFTER_NUM_FAILURES = {failures}")?;
                 }
                 if let Some(comment) = comment {
                     write!(f, " COMMENT = {}", Value::SingleQuotedString(comment.clone()))?;
@@ -19475,6 +19497,63 @@ impl fmt::Display for AlterAccountOperation {
             AlterAccountOperation::RenameTo { new_name } => {
                 write!(f, "RENAME TO {new_name}")
             }
+        }
+    }
+}
+
+/// Operand of a `CREATE TASK GRAPH` property clause.
+///
+/// The value is kept unvalidated: `crates/transform` normalizes the overlap
+/// policy and checks the numeric bounds, reproducing Snowflake's
+/// `001422`/`001008` diagnostics for the wrong shape.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum TaskGraphPropertyValue {
+    /// A bare identifier/keyword or a quoted string.
+    Word {
+        /// The word text as written, without quotes.
+        value: String,
+        /// How the operand was quoted, which keeps the diagnostic wording
+        /// (`x`, `'x'` or `"x"`) and the enum case handling distinct.
+        quote: TaskGraphQuote,
+    },
+    /// A numeric literal with any leading `-` folded into `text`.
+    Number(String),
+    /// `NULL`, which leaves the property at its default.
+    Null,
+}
+
+/// Quoting style of a task-graph property operand.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum TaskGraphQuote {
+    /// A bare identifier or keyword; the enum comparison is case-insensitive.
+    Bare,
+    /// A single-quoted string, compared exactly.
+    Single,
+    /// A double-quoted identifier, compared exactly.
+    Double,
+}
+
+impl fmt::Display for TaskGraphPropertyValue {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            TaskGraphPropertyValue::Word {
+                value,
+                quote: TaskGraphQuote::Single,
+            } => write!(f, "{}", Value::SingleQuotedString(value.clone())),
+            TaskGraphPropertyValue::Word {
+                value,
+                quote: TaskGraphQuote::Double,
+            } => fmt_ident(f, value, Some('"')),
+            TaskGraphPropertyValue::Word {
+                value,
+                quote: TaskGraphQuote::Bare,
+            } => f.write_str(value),
+            TaskGraphPropertyValue::Number(text) => f.write_str(text),
+            TaskGraphPropertyValue::Null => f.write_str("NULL"),
         }
     }
 }
