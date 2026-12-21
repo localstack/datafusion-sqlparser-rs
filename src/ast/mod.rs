@@ -7502,11 +7502,13 @@ pub enum Statement {
         name: Ident,
     },
     /// ```sql
-    /// CREATE TASK GRAPH [ IF NOT EXISTS ] <name>
-    ///   [ ROOTS = ( <root> ) ] [ COMMENT = '<string>' ]
+    /// CREATE [ OR REPLACE ] TASK GRAPH [ IF NOT EXISTS ] <name>
+    ///   [ ROOTS = ( <root> ) | COMMENT = '<string>' ]
     /// ```
     CreateTaskGraph {
-        /// `IF NOT EXISTS` flag.
+        /// Replace an existing graph with a new identity.
+        or_replace: bool,
+        /// Succeed without changing an existing graph.
         if_not_exists: bool,
         /// Task graph name.
         name: ObjectName,
@@ -12116,6 +12118,7 @@ impl fmt::Display for Statement {
                 f, "DROP ARTIFACT {}{name}", if *if_exists { "IF EXISTS " } else { "" },
             ),
             Statement::CreateTaskGraph {
+                or_replace,
                 if_not_exists,
                 name,
                 roots,
@@ -12123,8 +12126,9 @@ impl fmt::Display for Statement {
             } => {
                 write!(
                     f,
-                    "CREATE TASK GRAPH {}{name}",
-                    if *if_not_exists { "IF NOT EXISTS " } else { "" }
+                    "CREATE {}TASK GRAPH {}{name}",
+                    if *or_replace { "OR REPLACE " } else { "" },
+                    if *if_not_exists { "IF NOT EXISTS " } else { "" },
                 )?;
                 if !roots.is_empty() {
                     write!(f, " ROOTS = ({})", display_comma_separated(roots))?;
