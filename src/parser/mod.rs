@@ -24741,7 +24741,12 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                let objects = match ownership_target {
+                let artifact_target = if caller {
+                    None
+                } else {
+                    self.parse_artifact_privileges_target(&privileges)?
+                };
+                let objects = match ownership_target.or(artifact_target) {
                     Some(target) => Some(target),
                     None => self.parse_grant_or_revoke_target(caller, true)?,
                 };
@@ -24796,6 +24801,33 @@ impl<'a> Parser<'a> {
             granted_by,
             current_grants,
         })
+    }
+
+    /// `ON ARTIFACT <name>` for the Artifact READ/WRITE privilege statement.
+    /// Snowflake addresses one artifact per statement, and `ON ARTIFACT
+    /// REPOSITORY` is a different object that the pre-parse hook rewrites to a
+    /// stage; ownership has its own target parse. Scoped to the READ/WRITE
+    /// privilege set so `GRANT ALL`/`GRANT SELECT`/`REVOKE OWNERSHIP` keep
+    /// their existing generic rejections.
+    fn parse_artifact_privileges_target(
+        &mut self,
+        privileges: &Privileges,
+    ) -> Result<Option<GrantObjects>, ParserError> {
+        let Privileges::Actions(actions) = privileges else {
+            return Ok(None);
+        };
+        if actions.is_empty()
+            || !actions
+                .iter()
+                .all(|action| matches!(action, Action::Read | Action::Write))
+            || !self.peek_keywords(&[Keyword::ON, Keyword::ARTIFACT])
+            || self.peek_nth_keyword(2, Keyword::REPOSITORY)
+        {
+            return Ok(None);
+        }
+        self.advance_token();
+        self.advance_token();
+        Ok(Some(GrantObjects::Artifacts(self.parse_identifier()?)))
     }
 
     fn parse_artifact_user_ownership_target(&mut self) -> Result<Option<GrantObjects>, ParserError> {
@@ -26235,7 +26267,18 @@ impl<'a> Parser<'a> {
                 // Caller revokes keep the pre-existing parse rejection: the
                 // named target would otherwise reach `__snowflake$revoke_caller`
                 // with an empty edge list and report false success.
-                let objects = self.parse_grant_or_revoke_target(caller, !caller)?;
+                // `REVOKE GRANT OPTION FOR ... ON ARTIFACT` is not documented
+                // and Cloud rejects it at the target, so leave it to the
+                // generic parse.
+                let artifact_target = if caller || grant_option_for {
+                    None
+                } else {
+                    self.parse_artifact_privileges_target(&privileges)?
+                };
+                let objects = match artifact_target {
+                    Some(target) => Some(target),
+                    None => self.parse_grant_or_revoke_target(caller, !caller)?,
+                };
                 (privileges, caller, on_account, objects)
             };
 
