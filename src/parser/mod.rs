@@ -22926,11 +22926,16 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_show_single_quoted_string(&mut self) -> Result<ValueWithSpan, ParserError> {
+        let (value, span) = self.expect_show_single_quoted_string()?;
+        Ok(Value::SingleQuotedString(value).with_span(span))
+    }
+
+    fn expect_show_single_quoted_string(&mut self) -> Result<(String, Span), ParserError> {
         let operand = self.next_token();
         let Token::SingleQuotedString(value) = operand.token else {
             return Err(ParserError::UnexpectedTokens(vec![operand]));
         };
-        Ok(Value::SingleQuotedString(value).with_span(operand.span))
+        Ok((value, operand.span))
     }
 
     fn peek_show_limit_after_optional_scope(&mut self) -> bool {
@@ -22947,7 +22952,7 @@ impl<'a> Parser<'a> {
         let prefix_clause = &[Keyword::STARTS, Keyword::WITH];
         let filter_position = if self.parse_keyword(Keyword::LIKE) {
             Some(ShowStatementFilterPosition::Infix(ShowStatementFilter::Like(
-                self.parse_literal_string()?,
+                self.expect_show_single_quoted_string()?.0,
             )))
         } else {
             None
