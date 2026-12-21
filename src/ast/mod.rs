@@ -61,7 +61,7 @@ pub use self::dcl::{
     AlterDatabaseRoleOperation, AlterDefaultPrivileges, AlterDefaultPrivilegesOperation,
     AlterRoleOperation, CreateRole, DefaultPrivilegesObjectType, DefaultPrivilegesOption, Grant,
     GrantRole, ResetConfig, Revoke, RevokeRole, RoleGrantOption, RoleGrantOptionValue, RoleKeyword,
-    RoleOption, SecondaryRoles, SetConfigValue, Use,
+    RoleOption, SecondaryRoles, Use,
 };
 pub use self::ddl::{
     AggregateArgs, AggregateModifyKind, AggregateSignature, Alignment,
