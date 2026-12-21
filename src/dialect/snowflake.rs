@@ -35,7 +35,8 @@ use crate::ast::{
     AlterProcedure, AlterProcedureOperation, AlterRoleOperation, AlterSemanticViewOperation,
     AlterSessionPolicyOperation, AlterSnowflakeSecretOperation, AlterStageOperation,
     AlterStreamlitOperation, AlterTable, AlterTableOperation, AlterTableType, AlterTagOperation,
-    AlterTaskGraphOperation, AlterTokenizationPolicyOperation,
+    AlterTaskGraphOperation, AlterTaskGraphProperty, AlterTaskGraphPropertyName,
+    AlterTaskGraphPropertyValue, AlterTokenizationPolicyOperation,
     BackupPolicyPhase, BackupSetTargetKind, CatalogRestAuthentication, CatalogRestBlock,
     CatalogRestConfig,
     CatalogSource, CatalogSyncNamespaceMode, CatalogTableFormat, ColumnOption, ColumnPolicy,
@@ -232,7 +233,8 @@ impl SnowflakeDialect {
             }
         }
 
-        // ALTER TASK GRAPH [ IF EXISTS ] <name> { SET COMMENT = <value> | UNSET COMMENT }.
+        // ALTER TASK GRAPH [ IF EXISTS ] <name> { SET <property> = <value> [, ...]
+        //                                           | UNSET <property> [, ...] }.
         // Only the complete graph form wins over a classic task whose name
         // starts with GRAPH; every other shape falls through to classic
         // ALTER TASK, which resolves the name GRAPH as a task.
@@ -241,12 +243,9 @@ impl SnowflakeDialect {
             let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
             let name = parser.parse_object_name(false)?;
             let operation = if parser.parse_keyword(Keyword::SET) {
-                parser.expect_keyword(Keyword::COMMENT)?;
-                parser.expect_token(&Token::Eq)?;
-                AlterTaskGraphOperation::SetComment(parse_task_graph_comment(parser)?)
+                AlterTaskGraphOperation::Set(parse_alter_task_graph_properties(parser)?)
             } else if parser.parse_keyword(Keyword::UNSET) {
-                parser.expect_keyword(Keyword::COMMENT)?;
-                AlterTaskGraphOperation::UnsetComment
+                AlterTaskGraphOperation::Unset(parse_alter_task_graph_property_names(parser)?)
             } else {
                 return parser.expected("SET or UNSET after ALTER TASK GRAPH", parser.peek_token());
             };
@@ -2793,6 +2792,91 @@ fn parse_task_graph_comment(
         return Ok(Some(parser.parse_comment_value()?));
     }
     parser.expected("string literal", parser.peek_token())
+}
+
+/// Parse the `SET <property> = <value> [, ...]` list of `ALTER TASK GRAPH`.
+fn parse_alter_task_graph_properties(
+    parser: &mut Parser,
+) -> Result<Vec<AlterTaskGraphProperty>, ParserError> {
+    let mut properties = Vec::new();
+    loop {
+        let name = parse_alter_task_graph_property_name(parser)?;
+        parser.expect_token(&Token::Eq)?;
+        let value = parse_alter_task_graph_property_value(parser)?;
+        properties.push(AlterTaskGraphProperty { name, value });
+        if !parser.consume_token(&Token::Comma) {
+            return Ok(properties);
+        }
+    }
+}
+
+/// Parse the `UNSET <property> [, ...]` list of `ALTER TASK GRAPH`.
+fn parse_alter_task_graph_property_names(
+    parser: &mut Parser,
+) -> Result<Vec<AlterTaskGraphPropertyName>, ParserError> {
+    let mut names = Vec::new();
+    loop {
+        names.push(parse_alter_task_graph_property_name(parser)?);
+        if !parser.consume_token(&Token::Comma) {
+            return Ok(names);
+        }
+    }
+}
+
+fn parse_alter_task_graph_property_name(
+    parser: &mut Parser,
+) -> Result<AlterTaskGraphPropertyName, ParserError> {
+    let (raw, value) = match &parser.peek_token_ref().token {
+        Token::Word(word) => (word.to_string(), word.value.clone()),
+        _ => return parser.expected("property name", parser.peek_token()),
+    };
+    parser.next_token();
+    Ok(AlterTaskGraphPropertyName { raw, value })
+}
+
+fn parse_alter_task_graph_property_value(
+    parser: &mut Parser,
+) -> Result<AlterTaskGraphPropertyValue, ParserError> {
+    let token = parser.peek_token_ref().clone();
+    match &token.token {
+        Token::Word(word) if word.quote_style.is_none() && word.keyword == Keyword::NULL => {
+            parser.next_token();
+            Ok(AlterTaskGraphPropertyValue::Null)
+        }
+        Token::Word(word)
+            if word.quote_style.is_none()
+                && matches!(word.keyword, Keyword::TRUE | Keyword::FALSE) =>
+        {
+            let value = word.keyword == Keyword::TRUE;
+            parser.next_token();
+            Ok(AlterTaskGraphPropertyValue::Boolean(value))
+        }
+        Token::SingleQuotedString(_) | Token::DollarQuotedString(_) => Ok(
+            AlterTaskGraphPropertyValue::String(parser.parse_comment_value()?),
+        ),
+        Token::Number(value, _) => {
+            let value = value.clone();
+            parser.next_token();
+            Ok(AlterTaskGraphPropertyValue::Number(value))
+        }
+        Token::Minus => {
+            let Token::Number(value, _) = &parser.peek_nth_token_ref(1).token else {
+                return parser
+                    .expected("numeric literal", parser.peek_nth_token_ref(1).clone());
+            };
+            let value = value.clone();
+            parser.next_token();
+            parser.next_token();
+            Ok(AlterTaskGraphPropertyValue::NegativeNumber(value))
+        }
+        Token::Word(word) => {
+            let value = word.value.clone();
+            let quoted = word.quote_style.is_some();
+            parser.next_token();
+            Ok(AlterTaskGraphPropertyValue::Identifier { value, quoted })
+        }
+        _ => parser.expected("property value", token),
+    }
 }
 
 /// Parse the optional `SCHEDULE = '<string>'` value of `CREATE TASK GRAPH`.
