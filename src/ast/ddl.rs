@@ -2001,6 +2001,11 @@ impl fmt::Display for AlterMaskingPolicyOperation {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 pub enum AlterTokenizationPolicyOperation {
+    /// `SET BODY -> <expr>`
+    SetBody {
+        /// The replacement body expression.
+        body: Expr,
+    },
     /// `SET COMMENT = '<comment>'`; `None` is `SET COMMENT = NULL`, which
     /// clears the comment but remains a `SET` (a Use, not a Remove).
     SetComment {
@@ -2014,6 +2019,7 @@ pub enum AlterTokenizationPolicyOperation {
 impl fmt::Display for AlterTokenizationPolicyOperation {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            Self::SetBody { body } => write!(f, "SET BODY -> {body}"),
             Self::SetComment {
                 comment: Some(comment),
             } => {

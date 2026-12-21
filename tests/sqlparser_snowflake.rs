@@ -10280,6 +10280,25 @@ fn parse_snowflake_alter_tokenization_policy() {
         ),
         other => panic!("expected AlterTokenizationPolicy, got {other:?}"),
     }
+
+    for sql in [
+        "ALTER TOKENIZATION POLICY p SET BODY -> LOWER(V)",
+        "ALTER TOKENIZATION POLICY IF EXISTS p SET BODY -> IFF(V = 'a', UPPER(V), NULL)",
+        "ALTER TOKENIZATION POLICY db.s.p SET BODY -> CASE WHEN V = 'a' THEN 'x' ELSE 'y' END",
+    ] {
+        assert_eq!(sql, snowflake().verified_stmt(sql).to_string());
+    }
+
+    match snowflake().verified_stmt("ALTER TOKENIZATION POLICY p SET BODY -> LOWER(V)") {
+        Statement::AlterTokenizationPolicy { operation, .. } => {
+            assert!(matches!(
+                operation,
+                AlterTokenizationPolicyOperation::SetBody { .. }
+            ));
+            assert_eq!("SET BODY -> LOWER(V)", operation.to_string());
+        }
+        other => panic!("expected AlterTokenizationPolicy, got {other:?}"),
+    }
 }
 
 #[test]

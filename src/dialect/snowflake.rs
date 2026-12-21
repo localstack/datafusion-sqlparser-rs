@@ -8202,10 +8202,7 @@ fn parse_alter_masking_policy(parser: &mut Parser) -> Result<Statement, ParserEr
 }
 
 /// Parse `ALTER TOKENIZATION POLICY [IF EXISTS] <name>
-///   { SET COMMENT = '<comment>' | UNSET COMMENT }`
-///
-/// Only the comment forms belong to this statement slice; `SET BODY` is a
-/// separate slice and stays unparsed (rejected) here.
+///   { SET BODY -> <expr> | SET COMMENT = '<comment>' | UNSET COMMENT }`
 fn parse_alter_tokenization_policy(parser: &mut Parser) -> Result<Statement, ParserError> {
     let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
     let name = parser.parse_object_name(false)?;
@@ -8214,11 +8211,16 @@ fn parse_alter_tokenization_policy(parser: &mut Parser) -> Result<Statement, Par
         AlterTokenizationPolicyOperation::SetComment {
             comment: parse_tokenization_comment(parser)?,
         }
+    } else if parser.parse_keywords(&[Keyword::SET, Keyword::BODY]) {
+        parser.expect_token(&Token::Arrow)?;
+        AlterTokenizationPolicyOperation::SetBody {
+            body: parser.parse_expr()?,
+        }
     } else if parser.parse_keywords(&[Keyword::UNSET, Keyword::COMMENT]) {
         AlterTokenizationPolicyOperation::UnsetComment
     } else {
         return parser.expected_ref(
-            "SET COMMENT or UNSET COMMENT",
+            "SET BODY, SET COMMENT, or UNSET COMMENT",
             parser.peek_token_ref(),
         );
     };
