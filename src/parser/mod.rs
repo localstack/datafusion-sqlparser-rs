@@ -15769,7 +15769,7 @@ impl<'a> Parser<'a> {
             _ => {
                 self.index = index;
                 self.expected_ref(
-                    "one of VIEW or MATERIALIZED VIEW or TYPE or COLLATION or DATABASE or TABLE or INDEX or FUNCTION or AGGREGATE or ROLE or POLICY or TRIGGER or CONNECTOR or ICEBERG or FOREIGN TABLE or SCHEMA or USER or OPERATOR or EXTENSION or WAREHOUSE or TASK or ACCOUNT or TEXT SEARCH or STREAM or SEQUENCE or PIPE",
+                    "one of VIEW or MATERIALIZED VIEW or TYPE or COLLATION or DATABASE or TABLE or INDEX or FUNCTION or AGGREGATE or ROLE or POLICY or TRIGGER or CONNECTOR or ICEBERG or FOREIGN TABLE or SCHEMA or USER or OPERATOR or EXTENSION",
                     self.peek_token_ref(),
                 )
             }
@@ -24548,7 +24548,6 @@ impl<'a> Parser<'a> {
             null_treatment: None,
             over: None,
             within_group: vec![],
-            keep: None,
         })))
     }
 
@@ -27339,7 +27338,6 @@ impl<'a> Parser<'a> {
                 null_treatment: None,
                 over: None,
                 within_group: vec![],
-                keep: None,
             },
         ))))
     }
@@ -28100,16 +28098,10 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        let wait_seconds = if nonblock.is_none() && self.parse_keyword(Keyword::WAIT) {
-            Some(self.parse_literal_uint()?)
-        } else {
-            None
-        };
         Ok(LockClause {
             lock_type,
             of,
             nonblock,
-            wait_seconds,
         })
     }
 
