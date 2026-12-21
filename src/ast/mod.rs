@@ -19445,22 +19445,104 @@ impl fmt::Display for AlterAccountOperation {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 pub enum AlterTaskGraphOperation {
-    /// `SET COMMENT = '<string>'`; `None` for `COMMENT = NULL`, which clears it.
-    SetComment(Option<String>),
-    /// `UNSET COMMENT`
-    UnsetComment,
+    /// `SET <property> = <value> [, ...]`
+    Set(Vec<AlterTaskGraphProperty>),
+    /// `UNSET <property> [, ...]`
+    Unset(Vec<AlterTaskGraphPropertyName>),
 }
 
 impl fmt::Display for AlterTaskGraphOperation {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            AlterTaskGraphOperation::SetComment(Some(comment)) => write!(
+            AlterTaskGraphOperation::Set(properties) => write!(
                 f,
-                "SET COMMENT = {}",
-                Value::SingleQuotedString(comment.clone())
+                "SET {}",
+                display_comma_separated(properties.as_slice())
             ),
-            AlterTaskGraphOperation::SetComment(None) => write!(f, "SET COMMENT = NULL"),
-            AlterTaskGraphOperation::UnsetComment => write!(f, "UNSET COMMENT"),
+            AlterTaskGraphOperation::Unset(properties) => write!(
+                f,
+                "UNSET {}",
+                display_comma_separated(properties.as_slice())
+            ),
+        }
+    }
+}
+
+/// One `SET` entry of [`Statement::AlterTaskGraph`].
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct AlterTaskGraphProperty {
+    /// The property name as written, including any quoting.
+    pub name: AlterTaskGraphPropertyName,
+    /// The assigned value.
+    pub value: AlterTaskGraphPropertyValue,
+}
+
+impl fmt::Display for AlterTaskGraphProperty {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{} = {}", self.name, self.value)
+    }
+}
+
+/// A property name in an `ALTER TASK GRAPH` `SET`/`UNSET` list.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct AlterTaskGraphPropertyName {
+    /// The name exactly as written, including any quoting.
+    pub raw: String,
+    /// The unquoted, case-preserving name used to match the property.
+    pub value: String,
+}
+
+impl fmt::Display for AlterTaskGraphPropertyName {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.raw)
+    }
+}
+
+/// The value assigned to an `ALTER TASK GRAPH` property.
+///
+/// The variant is kept so the rewriter can reproduce Snowflake's rejection of
+/// a value whose type the property does not accept (`001008`), including the
+/// exact spelling Snowflake echoes back.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum AlterTaskGraphPropertyValue {
+    /// `NULL`
+    Null,
+    /// A single- or dollar-quoted string literal, decoded.
+    String(String),
+    /// A numeric literal, with its source spelling preserved.
+    Number(String),
+    /// A negative numeric literal; the value excludes the leading `-`.
+    NegativeNumber(String),
+    /// `TRUE` or `FALSE`
+    Boolean(bool),
+    /// An unquoted or quoted identifier.
+    Identifier {
+        /// The unquoted identifier text.
+        value: String,
+        /// Whether the identifier was written with quotes.
+        quoted: bool,
+    },
+}
+
+impl fmt::Display for AlterTaskGraphPropertyValue {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            AlterTaskGraphPropertyValue::Null => write!(f, "NULL"),
+            AlterTaskGraphPropertyValue::String(value) => {
+                write!(f, "{}", Value::SingleQuotedString(value.clone()))
+            }
+            AlterTaskGraphPropertyValue::Number(value) => f.write_str(value),
+            AlterTaskGraphPropertyValue::NegativeNumber(value) => write!(f, "-{value}"),
+            AlterTaskGraphPropertyValue::Boolean(value) => write!(f, "{value}"),
+            AlterTaskGraphPropertyValue::Identifier { value, quoted } => {
+                fmt_ident(f, value, quoted.then_some('"'))
+            }
         }
     }
 }
