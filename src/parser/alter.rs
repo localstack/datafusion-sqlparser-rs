@@ -23,7 +23,7 @@ use crate::{
         AlterTriggerOperation, AlterUser, AlterUserAddKeyPair, AlterUserAddMfaMethodOtp,
         AlterUserAddRoleDelegation, AlterUserModifyKeyPair, AlterUserModifyMfaMethod,
         AlterUserPassword, AlterUserRemoveRoleDelegation, AlterUserSetPolicy, Expr, MfaMethodKind,
-        Password, ResetConfig, RoleOption, SetConfigValue, Statement, UserPolicyKind,
+        Password, RoleOption, Statement, UserPolicyKind,
     },
     dialect::{MsSqlDialect, PostgreSqlDialect},
     keywords::Keyword,
