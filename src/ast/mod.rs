@@ -105,7 +105,7 @@ pub use self::ddl::{
     OperatorFamilyDropItem, OperatorFamilyItem, OperatorOption, OperatorPurpose, Owner, Partition,
     PartitionBoundValue, ProcedureExecuteAs, ProcedureParam, ReferentialAction,
     RenameTableNameKind, ReplicaIdentity, SemanticViewClause, SemanticViewColumnAccess,
-    SemanticViewCortexSearch, SemanticViewDistinctRange, SemanticViewExpr,
+    SemanticViewCortexSearch, SemanticViewDistinctRange, SemanticViewExecuteAs, SemanticViewExpr,
     SemanticViewImmutableWhere, SemanticViewNonAdditiveDimension, SemanticViewRelationship,
     SemanticViewTable, SemanticViewTableSource, SqliteTableOption, SqliteTableOptions,
     TableArchive, TagsColumnOption, TextSearchObjectType, TriggerObjectKind, Truncate,
@@ -15421,6 +15421,65 @@ pub mod function_locations {
             result
         } else {
             write!(dest, "{}", function.name)
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+/// Out-of-band locations for relation names written by the AST formatter.
+pub mod table_locations {
+    use super::{ObjectName, Span};
+    use core::fmt::{self, Write};
+    use std::cell::Cell;
+
+    std::thread_local! {
+        static TRACE: Cell<bool> = const { Cell::new(false) };
+        static PENDING: Cell<Option<Span>> = const { Cell::new(None) };
+    }
+
+    #[derive(Default)]
+    struct Writer {
+        sql: String,
+        tables: Vec<(usize, Span)>,
+    }
+
+    impl Write for Writer {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            if !text.is_empty() {
+                if let Some(span) = PENDING.take() {
+                    self.tables.push((self.sql.len(), span));
+                }
+                self.sql.push_str(text);
+            }
+            Ok(())
+        }
+    }
+
+    /// Render SQL with the byte offset and source leaf-name span of each relation.
+    pub fn render(sql: &impl fmt::Display) -> Result<(String, Vec<(usize, Span)>), fmt::Error> {
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                TRACE.set(self.0);
+                PENDING.set(None);
+            }
+        }
+        let _restore = Restore(TRACE.replace(true));
+        let mut writer = Writer::default();
+        write!(writer, "{sql}")?;
+        Ok((writer.sql, writer.tables))
+    }
+
+    pub(super) fn write_name(name: &ObjectName, dest: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if TRACE.get() {
+            PENDING.set(
+                name.0.last().and_then(|part| part.as_ident()).map(|ident| ident.span),
+            );
+            let result = write!(dest, "{name}");
+            PENDING.set(None);
+            result
+        } else {
+            write!(dest, "{name}")
         }
     }
 }

@@ -52,8 +52,8 @@ use crate::ast::{
     MultiTableInsertValues, MultiTableInsertWhenClause, ObjectName, ObjectNamePart, ObjectNamePartFunction, ObjectType,
     OperateFunctionArg, ProcedureExecuteAs, Query, RefreshModeKind, RenameTableNameKind,
     RowAccessPolicy, SemanticViewClause, SemanticViewColumnAccess, SemanticViewCortexSearch,
-    SemanticViewDistinctRange, SemanticViewExpr, SemanticViewImmutableWhere,
-    SemanticViewNonAdditiveDimension,
+    SemanticViewDistinctRange, SemanticViewExecuteAs, SemanticViewExpr,
+    SemanticViewImmutableWhere, SemanticViewNonAdditiveDimension,
     SemanticViewRelationship, SemanticViewTable, SemanticViewTableSource, SetExpr, ShowKeysKind, ShowObjects,
     ShowPolicyEntity, ShowSemanticElementKind, ShowSemanticLimitSyntax,
     ShowStatementFilter, ShowStatementFilterPosition, ShowStatementOptions,
@@ -8711,6 +8711,7 @@ fn parse_create_semantic_view(
     let mut clauses = Vec::new();
     let mut tags = Vec::new();
     let mut comment = None;
+    let mut execute_as = None;
     let mut max_staleness = None;
     let mut ai_sql_generation = None;
     let mut ai_question_categorization = None;
@@ -8743,6 +8744,15 @@ fn parse_create_semantic_view(
         } else if comment.is_none() && parser.parse_keyword(Keyword::COMMENT) {
             parser.expect_token(&Token::Eq)?;
             comment = Some(parser.parse_literal_string()?);
+        } else if execute_as.is_none() && parser.parse_keyword(Keyword::EXECUTE) {
+            parser.expect_keyword_is(Keyword::AS)?;
+            execute_as = Some(if parser.parse_keyword(Keyword::CALLER) {
+                SemanticViewExecuteAs::Caller
+            } else if parser.parse_keyword(Keyword::OWNER) {
+                SemanticViewExecuteAs::Owner
+            } else {
+                return parser.expected_ref("semantic view EXECUTE AS mode", parser.peek_token_ref());
+            });
         } else if max_staleness.is_none() && consume_semantic_word(parser, "MAX_STALENESS") {
             parser.expect_token(&Token::Eq)?;
             // Real Snowflake accepts only a quoted interval string here; a bare
@@ -8782,6 +8792,7 @@ fn parse_create_semantic_view(
             clauses,
             tags,
             comment,
+            execute_as,
             max_staleness,
             ai_sql_generation,
             ai_question_categorization,

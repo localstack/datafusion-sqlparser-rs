@@ -2407,6 +2407,26 @@ impl fmt::Display for SemanticViewClause {
     }
 }
 
+/// The `EXECUTE AS` mode of a `CREATE SEMANTIC VIEW`.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum SemanticViewExecuteAs {
+    /// `EXECUTE AS CALLER`
+    Caller,
+    /// `EXECUTE AS OWNER`
+    Owner,
+}
+
+impl fmt::Display for SemanticViewExecuteAs {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            SemanticViewExecuteAs::Caller => write!(f, "CALLER"),
+            SemanticViewExecuteAs::Owner => write!(f, "OWNER"),
+        }
+    }
+}
+
 /// The payload of a `CREATE [OR REPLACE | OR ALTER] SEMANTIC VIEW` statement.
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -2428,6 +2448,8 @@ pub struct CreateSemanticView {
     pub tags: Vec<Tag>,
     /// `COMMENT = '...'`.
     pub comment: Option<String>,
+    /// `EXECUTE AS { CALLER | OWNER }`.
+    pub execute_as: Option<SemanticViewExecuteAs>,
     /// `MAX_STALENESS = '<interval>'` — carried opaquely (ADR 101 §7). Real
     /// Snowflake accepts only a quoted interval string here, not a bare integer.
     pub max_staleness: Option<String>,
@@ -2471,6 +2493,9 @@ impl fmt::Display for CreateSemanticView {
         }
         if let Some(comment) = &self.comment {
             write!(f, " COMMENT = '{}'", escape_single_quote_string(comment))?;
+        }
+        if let Some(execute_as) = self.execute_as {
+            write!(f, " EXECUTE AS {execute_as}")?;
         }
         if let Some(max_staleness) = &self.max_staleness {
             write!(

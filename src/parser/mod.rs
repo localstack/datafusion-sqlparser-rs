@@ -24054,6 +24054,12 @@ impl<'a> Parser<'a> {
             Some(Keyword::SYSTEM) => Some(TableSampleMethod::System),
             Some(Keyword::BLOCK) => Some(TableSampleMethod::Block),
             Some(Keyword::RESERVOIR) => Some(TableSampleMethod::Reservoir),
+            _ if modifier == TableSampleModifier::TableSample
+                && matches!(&self.peek_token_ref().token, Token::Word(word) if word.quote_style == Some('"'))
+                && self.peek_nth_token_ref(1).token == Token::LParen =>
+            {
+                Some(TableSampleMethod::Named(self.parse_identifier()?))
+            }
             _ => None,
         };
 
