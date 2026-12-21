@@ -739,7 +739,9 @@ impl Spanned for Statement {
             | Statement::DescribeGitRepository { .. }
             | Statement::ShowGitRepositories { .. } => Span::empty(),
             Statement::CreateStreamlit { .. } => Span::empty(),
-            Statement::CreateDataset { .. } | Statement::DropDataset { .. } => Span::empty(),
+            Statement::CreateDataset { .. }
+            | Statement::DropDataset { .. }
+            | Statement::DropArtifact { .. } => Span::empty(),
             Statement::CreateTaskGraph { name, .. } => name.span(),
             Statement::AlterTaskGraph { name, .. } => name.span(),
             Statement::DropStreamlit { .. } => Span::empty(),

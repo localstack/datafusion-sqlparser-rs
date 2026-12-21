@@ -7491,6 +7491,16 @@ pub enum Statement {
         /// Dataset name.
         name: ObjectName,
     },
+    /// DROP ARTIFACT [IF EXISTS] <name>.
+    ///
+    /// Distinct from `DROP ARTIFACT REPOSITORY`, which is preserved as
+    /// [`Statement::ArtifactRepositorySql`].
+    DropArtifact {
+        /// Succeed for a missing artifact.
+        if_exists: bool,
+        /// Artifact name.
+        name: Ident,
+    },
     /// ```sql
     /// CREATE TASK GRAPH [ IF NOT EXISTS ] <name>
     ///   [ ROOTS = ( <root> ) ] [ COMMENT = '<string>' ]
@@ -12101,6 +12111,9 @@ impl fmt::Display for Statement {
             Statement::DatasetVersion { sql } => f.write_str(sql),
             Statement::DropDataset { if_exists, name } => write!(
                 f, "DROP DATASET {}{name}", if *if_exists { "IF EXISTS " } else { "" },
+            ),
+            Statement::DropArtifact { if_exists, name } => write!(
+                f, "DROP ARTIFACT {}{name}", if *if_exists { "IF EXISTS " } else { "" },
             ),
             Statement::CreateTaskGraph {
                 if_not_exists,
