@@ -24580,10 +24580,23 @@ fn parse_variant_data_type() {
     dialects.verified_stmt("SELECT variant FROM t");
 
     assert_eq!(
-        dialects
+        all_dialects_where(|dialect| !dialect.is::<SnowflakeDialect>())
             .parse_sql_statements("CREATE TABLE t (v VARIANT(10))")
             .unwrap_err(),
         ParserError::ParserError("Expected: a data type name, found: 10".to_string())
+    );
+
+    let snowflake = TestedDialects::new(vec![Box::new(SnowflakeDialect {})]);
+    let Statement::CreateTable(table) = snowflake.verified_stmt("CREATE TABLE t (v VARIANT(10))")
+    else {
+        panic!("expected CREATE TABLE");
+    };
+    assert_eq!(
+        table.columns[0].data_type,
+        DataType::Custom(
+            ObjectName::from(vec![Ident::new("VARIANT")]),
+            vec![TypeModifier::Number("10".to_string(), false)]
+        )
     );
 }
 

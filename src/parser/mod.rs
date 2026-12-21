@@ -18978,7 +18978,10 @@ impl<'a> Parser<'a> {
                 }
                 Keyword::JSON => Ok(DataType::JSON),
                 Keyword::JSONB => Ok(DataType::JSONB),
-                Keyword::VARIANT => {
+                Keyword::VARIANT
+                    if !dialect_is!(dialect is SnowflakeDialect)
+                        || self.peek_token_ref().token != Token::LParen =>
+                {
                     if self.consume_token(&Token::LParen) {
                         let members = self.parse_comma_separated(Parser::parse_data_type)?;
                         self.expect_token(&Token::RParen)?;
