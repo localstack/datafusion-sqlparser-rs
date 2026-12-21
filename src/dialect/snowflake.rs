@@ -58,7 +58,7 @@ use crate::ast::{
     ShowPolicyEntity, ShowSemanticElementKind, ShowSemanticLimitSyntax,
     ShowStatementFilter, ShowStatementFilterPosition, ShowStatementOptions,
     SqlOption, Statement, StorageLifecyclePolicy, StorageSerializationPolicy, TableObject, Tag,
-    TagsColumnOption, Value, ValueWithSpan, WrappedCollection,
+    TagsColumnOption, TaskGraphPropertyValue, TaskGraphQuote, Value, ValueWithSpan, WrappedCollection,
 };
 use crate::dialect::{Dialect, Precedence};
 use crate::keywords::Keyword;
@@ -1172,17 +1172,21 @@ impl SnowflakeDialect {
                         parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
                     let name = parser.parse_object_name(false)?;
                     let mut roots = None;
+                    let mut overlap_policy = None;
+                    let mut task_auto_retry_attempts = None;
+                    let mut suspend_task_after_num_failures = None;
                     let mut comment = None;
                     let mut comment_seen = false;
                     let mut schedule = None;
                     let mut schedule_seen = false;
                     let mut when_condition = None;
                     // Clause keywords are recognized one at a time so ROOTS,
-                    // COMMENT, SCHEDULE and WHEN compose in one statement and
-                    // later CREATE clauses slot in here instead of bypassing the
-                    // AST. Each clause is accepted at most once: a duplicate is
-                    // left unconsumed for the end-of-statement check instead of
-                    // silently appending a second root or replacing the comment.
+                    // COMMENT, SCHEDULE, WHEN and the staged policy clauses
+                    // compose in one statement and later CREATE clauses slot in
+                    // here instead of bypassing the AST. Each clause is accepted
+                    // at most once: a duplicate is left unconsumed for the
+                    // end-of-statement check instead of silently appending a
+                    // second root or replacing a setting.
                     loop {
                         if parser.peek_keyword(Keyword::ROOTS) {
                             if roots.is_some() {
@@ -1196,6 +1200,31 @@ impl SnowflakeDialect {
                                 Token::RParen,
                             )?);
                             parser.expect_token(&Token::RParen)?;
+                        } else if parser.peek_keyword(Keyword::OVERLAP_POLICY) {
+                            if overlap_policy.is_some() {
+                                break;
+                            }
+                            parser.next_token();
+                            parser.expect_token(&Token::Eq)?;
+                            overlap_policy = Some(parse_task_graph_property_value(parser)?);
+                        } else if parser.peek_keyword(Keyword::TASK_AUTO_RETRY_ATTEMPTS) {
+                            if task_auto_retry_attempts.is_some() {
+                                break;
+                            }
+                            parser.next_token();
+                            parser.expect_token(&Token::Eq)?;
+                            task_auto_retry_attempts =
+                                Some(parse_task_graph_property_value(parser)?);
+                        } else if parser
+                            .peek_keyword(Keyword::SUSPEND_TASK_AFTER_NUM_FAILURES)
+                        {
+                            if suspend_task_after_num_failures.is_some() {
+                                break;
+                            }
+                            parser.next_token();
+                            parser.expect_token(&Token::Eq)?;
+                            suspend_task_after_num_failures =
+                                Some(parse_task_graph_property_value(parser)?);
                         } else if parser.peek_keyword(Keyword::COMMENT) {
                             if comment_seen {
                                 break;
@@ -1230,6 +1259,9 @@ impl SnowflakeDialect {
                         if_not_exists,
                         name,
                         roots: roots.unwrap_or_default(),
+                        overlap_policy,
+                        task_auto_retry_attempts,
+                        suspend_task_after_num_failures,
                         comment,
                         schedule,
                         when_condition,
@@ -2896,6 +2928,45 @@ fn parse_task_graph_schedule(
         return Ok(Some(parser.parse_comment_value()?));
     }
     parser.expected("string literal", parser.peek_token())
+}
+
+/// Parse one `CREATE TASK GRAPH` property operand. The grammar admits a single
+/// value token — `NULL`, a numeric literal (with an optional leading `-`), a
+/// single-quoted string, or a bare word — and leaves semantic validation to
+/// the transform so Snowflake's `001422`/`001008` diagnostics keep their exact
+/// wording. A following operator (`+`, `||`, …) is not consumed, so the
+/// end-of-statement check reports it.
+fn parse_task_graph_property_value(
+    parser: &mut Parser,
+) -> Result<TaskGraphPropertyValue, ParserError> {
+    if parser.parse_keyword(Keyword::NULL) {
+        return Ok(TaskGraphPropertyValue::Null);
+    }
+    if matches!(parser.peek_token_ref().token, Token::Minus) {
+        parser.next_token();
+        let number = parser.next_token();
+        if let Token::Number(value, _) = number.token {
+            return Ok(TaskGraphPropertyValue::Number(format!("-{value}")));
+        }
+        return parser.expected("numeric value", number);
+    }
+    let token = parser.next_token();
+    match token.token {
+        Token::Number(value, _) => Ok(TaskGraphPropertyValue::Number(value)),
+        Token::SingleQuotedString(value) => Ok(TaskGraphPropertyValue::Word {
+            value,
+            quote: TaskGraphQuote::Single,
+        }),
+        Token::Word(word) => Ok(TaskGraphPropertyValue::Word {
+            value: word.value,
+            quote: if word.quote_style.is_some() {
+                TaskGraphQuote::Double
+            } else {
+                TaskGraphQuote::Bare
+            },
+        }),
+        _ => parser.expected("property value", token),
+    }
 }
 
 // Peeks ahead to identify tokens that are expected after
