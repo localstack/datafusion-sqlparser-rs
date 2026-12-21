@@ -1161,9 +1161,10 @@ impl SnowflakeDialect {
             }
             let or_alter = parser.parse_keywords(&[Keyword::OR, Keyword::ALTER]);
 
-            // Only the complete plain graph form can take precedence over a
-            // classic task whose name starts with GRAPH.
-            if !or_replace && !or_alter {
+            // Only the complete graph form can take precedence over a classic
+            // task whose name starts with GRAPH. `OR ALTER` belongs to the
+            // classic task grammar, so it never reaches this branch.
+            if !or_alter {
                 match parser.maybe_parse(|parser| {
                     if !parser.parse_keywords(&[Keyword::TASK, Keyword::GRAPH]) {
                         return parser.expected_ref("TASK GRAPH", parser.peek_token_ref());
@@ -1209,6 +1210,7 @@ impl SnowflakeDialect {
                         return parser.expected_ref("end of statement", parser.peek_token_ref());
                     }
                     Ok(Statement::CreateTaskGraph {
+                        or_replace,
                         if_not_exists,
                         name,
                         roots: roots.unwrap_or_default(),
