@@ -1175,12 +1175,15 @@ impl SnowflakeDialect {
                     let mut roots = None;
                     let mut comment = None;
                     let mut comment_seen = false;
-                    // Clause keywords are recognized one at a time so ROOTS and
-                    // COMMENT compose in one statement and later CREATE clauses
-                    // slot in here instead of bypassing the AST. Each clause is
-                    // accepted at most once: a duplicate is left unconsumed for
-                    // the end-of-statement check instead of silently appending
-                    // a second root or replacing the comment.
+                    let mut schedule = None;
+                    let mut schedule_seen = false;
+                    let mut when_condition = None;
+                    // Clause keywords are recognized one at a time so ROOTS,
+                    // COMMENT, SCHEDULE and WHEN compose in one statement and
+                    // later CREATE clauses slot in here instead of bypassing the
+                    // AST. Each clause is accepted at most once: a duplicate is
+                    // left unconsumed for the end-of-statement check instead of
+                    // silently appending a second root or replacing the comment.
                     loop {
                         if parser.peek_keyword(Keyword::ROOTS) {
                             if roots.is_some() {
@@ -1202,6 +1205,20 @@ impl SnowflakeDialect {
                             comment_seen = true;
                             parser.expect_token(&Token::Eq)?;
                             comment = parse_task_graph_comment(parser)?;
+                        } else if parser.peek_keyword(Keyword::SCHEDULE) {
+                            if schedule_seen {
+                                break;
+                            }
+                            parser.next_token();
+                            schedule_seen = true;
+                            parser.expect_token(&Token::Eq)?;
+                            schedule = parse_task_graph_schedule(parser)?;
+                        } else if parser.peek_keyword(Keyword::WHEN) {
+                            // `WHEN` is the final clause; its expression runs to
+                            // the end of the statement.
+                            parser.next_token();
+                            when_condition = Some(parser.parse_expr()?);
+                            break;
                         } else {
                             break;
                         }
@@ -1215,6 +1232,8 @@ impl SnowflakeDialect {
                         name,
                         roots: roots.unwrap_or_default(),
                         comment,
+                        schedule,
+                        when_condition,
                     })
                 }) {
                     Ok(Some(statement)) => return Some(Ok(statement)),
@@ -2758,6 +2777,25 @@ impl Dialect for SnowflakeDialect {
 /// non-string forms Snowflake rejects with `001008` are rejected before this
 /// parser sees them (`crates/parser/src/task_graph.rs`).
 fn parse_task_graph_comment(
+    parser: &mut Parser,
+) -> Result<Option<String>, ParserError> {
+    if parser.parse_keyword(Keyword::NULL) {
+        return Ok(None);
+    }
+    if matches!(
+        parser.peek_token_ref().token,
+        Token::SingleQuotedString(_) | Token::DollarQuotedString(_)
+    ) {
+        return Ok(Some(parser.parse_comment_value()?));
+    }
+    parser.expected("string literal", parser.peek_token())
+}
+
+/// Parse the optional `SCHEDULE = '<string>'` value of `CREATE TASK GRAPH`.
+/// `NULL` leaves the graph unscheduled; the duration/CRON content is validated
+/// later, so the non-string forms Snowflake rejects with `001008` are rejected
+/// before this parser sees them (`crates/parser/src/task_graph.rs`).
+fn parse_task_graph_schedule(
     parser: &mut Parser,
 ) -> Result<Option<String>, ParserError> {
     if parser.parse_keyword(Keyword::NULL) {
