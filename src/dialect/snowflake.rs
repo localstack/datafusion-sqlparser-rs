@@ -2168,6 +2168,10 @@ impl Dialect for SnowflakeDialect {
         true
     }
 
+    fn supports_for_update_wait(&self) -> bool {
+        true
+    }
+
     fn supports_explain_using_format(&self) -> bool {
         true
     }

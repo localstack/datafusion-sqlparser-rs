@@ -5168,6 +5168,9 @@ impl<'a> Parser<'a> {
                 | Keyword::IN
                 | Keyword::BETWEEN
                 | Keyword::LIKE
+                | Keyword::LIKEC
+                | Keyword::LIKE2
+                | Keyword::LIKE4
                 | Keyword::ILIKE
                 | Keyword::SIMILAR
                 | Keyword::REGEXP
@@ -5200,10 +5203,10 @@ impl<'a> Parser<'a> {
                         self.parse_in(expr, negated, false)
                     } else if self.parse_keyword(Keyword::BETWEEN) {
                         self.parse_between(expr, negated)
-                    } else if self.parse_keyword(Keyword::LIKE) {
-                        self.parse_like_expr(negated, false, expr)
+                    } else if let Some(kind) = self.parse_like_kind() {
+                        self.parse_like_expr(negated, kind, false, expr)
                     } else if self.parse_keyword(Keyword::ILIKE) {
-                        self.parse_like_expr(negated, true, expr)
+                        self.parse_like_expr(negated, LikeKind::Like, true, expr)
                     } else if self.parse_keywords(&[Keyword::SIMILAR, Keyword::TO]) {
                         Ok(Expr::SimilarTo {
                             negated,
@@ -5281,12 +5284,29 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parse the tail of a `LIKE` / `ILIKE` predicate after the keyword has
+    /// Parses `LIKE`, or `LIKEC`, `LIKE2` or `LIKE4` for dialects that support them.
+    fn parse_like_kind(&mut self) -> Option<LikeKind> {
+        let variants = self.dialect.supports_like_character_variants();
+        if self.parse_keyword(Keyword::LIKE) {
+            Some(LikeKind::Like)
+        } else if variants && self.parse_keyword(Keyword::LIKEC) {
+            Some(LikeKind::LikeC)
+        } else if variants && self.parse_keyword(Keyword::LIKE2) {
+            Some(LikeKind::Like2)
+        } else if variants && self.parse_keyword(Keyword::LIKE4) {
+            Some(LikeKind::Like4)
+        } else {
+            None
+        }
+    }
+
+    /// Parse the tail of a `LIKE` / `ILIKE` predicate after the operator has
     /// been consumed. Handles Snowflake's `{ANY|ALL} (<p1>, ..., <pN>)`
     /// multi-pattern list form as well as the ordinary single-pattern form.
     fn parse_like_expr(
         &mut self,
         negated: bool,
+        kind: LikeKind,
         ilike: bool,
         expr: Expr,
     ) -> Result<Expr, ParserError> {
@@ -5322,6 +5342,7 @@ impl<'a> Parser<'a> {
             Ok(Expr::Like {
                 negated,
                 any,
+                kind,
                 expr: Box::new(expr),
                 pattern,
                 escape_char,
@@ -8420,21 +8441,7 @@ impl<'a> Parser<'a> {
                 ensure_not_set(&body.support, "SUPPORT")?;
                 body.support = Some(self.parse_object_name(false)?);
             } else if self.parse_keyword(Keyword::SET) {
-                let name = self.parse_object_name(false)?;
-                let value = if self.parse_keywords(&[Keyword::FROM, Keyword::CURRENT]) {
-                    FunctionSetValue::FromCurrent
-                } else {
-                    if !self.consume_token(&Token::Eq) && !self.parse_keyword(Keyword::TO) {
-                        return self.expected_ref("= or TO", self.peek_token_ref());
-                    }
-                    if self.parse_keyword(Keyword::DEFAULT) {
-                        FunctionSetValue::Default
-                    } else {
-                        let values = self.parse_comma_separated(Parser::parse_expr)?;
-                        FunctionSetValue::Values(values)
-                    }
-                };
-                set_params.push(FunctionDefinitionSetParam { name, value });
+                set_params.push(self.parse_function_definition_set_param()?);
             } else if self.parse_keyword(Keyword::RETURN) {
                 ensure_not_set(&body.function_body, "RETURN")?;
                 body.function_body = Some(CreateFunctionBody::Return(self.parse_expr()?));
@@ -9438,7 +9445,11 @@ impl<'a> Parser<'a> {
 
         self.expect_keyword_is(Keyword::AS)?;
         let query = self.parse_query()?;
-        // Optional `WITH [ CASCADED | LOCAL ] CHECK OPTION` is widely supported here.
+        let check_option = if !materialized && self.dialect.supports_create_view_check_option() {
+            self.parse_view_check_option()
+        } else {
+            None
+        };
 
         let with_no_schema_binding = dialect_of!(self is RedshiftSqlDialect | GenericDialect)
             && self.parse_keywords(&[
@@ -9461,6 +9472,7 @@ impl<'a> Parser<'a> {
             cluster_by,
             comment,
             with_no_schema_binding,
+            check_option,
             if_not_exists,
             temporary,
             copy_grants,
@@ -9468,6 +9480,28 @@ impl<'a> Parser<'a> {
             params: create_view_params,
             name_before_not_exists,
         })
+    }
+
+    fn parse_view_check_option(&mut self) -> Option<ViewCheckOption> {
+        if self.parse_keywords(&[Keyword::WITH, Keyword::CHECK, Keyword::OPTION]) {
+            Some(ViewCheckOption::Unspecified)
+        } else if self.parse_keywords(&[
+            Keyword::WITH,
+            Keyword::CASCADED,
+            Keyword::CHECK,
+            Keyword::OPTION,
+        ]) {
+            Some(ViewCheckOption::Cascaded)
+        } else if self.parse_keywords(&[
+            Keyword::WITH,
+            Keyword::LOCAL,
+            Keyword::CHECK,
+            Keyword::OPTION,
+        ]) {
+            Some(ViewCheckOption::Local)
+        } else {
+            None
+        }
     }
 
     /// Parse optional parameters for the `CREATE VIEW` statement supported by [MySQL].
@@ -12100,8 +12134,19 @@ impl<'a> Parser<'a> {
             None
         };
 
+        // A list whose first entry is a bare name is the column names of `CREATE TABLE ... AS`.
+        let ctas_columns = partition_of.is_none()
+            && of_type.is_none()
+            && self.dialect.supports_create_table_as_column_names()
+            && matches!(
+                self.peek_tokens_ref().map(|token| &token.token),
+                [Token::LParen, Token::Word(_), Token::Comma | Token::RParen]
+            );
+
         // parse optional column list (schema)
-        let (columns, constraints) = if partition_of.is_some() || of_type.is_some() {
+        let (columns, constraints) = if ctas_columns {
+            (self.parse_create_table_as_columns()?, vec![])
+        } else if partition_of.is_some() || of_type.is_some() {
             self.parse_columns_without_types()?
         } else {
             self.parse_columns()?
@@ -12223,6 +12268,10 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
+
+        if ctas_columns && query.is_none() {
+            return self.expected_ref("AS after column names", self.peek_token_ref());
+        }
 
         // `WITH DATA` clause only applies if there is a query body.
         let with_data = if query.is_some() {
@@ -12827,6 +12876,23 @@ impl<'a> Parser<'a> {
                 data_type: DataType::Unspecified,
                 options: parser.parse_column_option_defs(None)?,
             })
+        })
+    }
+
+    /// Parse the column names of `CREATE TABLE t (a, b) AS query`, which carry no data type.
+    ///
+    /// See <https://www.postgresql.org/docs/current/sql-createtableas.html>
+    fn parse_create_table_as_columns(&mut self) -> Result<Vec<ColumnDef>, ParserError> {
+        self.parse_parenthesized_column_list_inner(Mandatory, false, |parser| {
+            let next_token = parser.next_token();
+            match next_token.token {
+                Token::Word(word) => Ok(ColumnDef {
+                    name: word.into_ident(next_token.span),
+                    data_type: DataType::Unspecified,
+                    options: vec![],
+                }),
+                _ => parser.expected("column name", next_token),
+            }
         })
     }
 
@@ -15631,6 +15697,7 @@ impl<'a> Parser<'a> {
             Keyword::TYPE => self.parse_alter_type(),
             Keyword::COLLATION => self.parse_alter_collation().map(Into::into),
             Keyword::EXTENSION => self.parse_alter_extension().map(Into::into),
+            Keyword::DATABASE => self.parse_alter_database().map(Into::into),
             Keyword::TABLE => self.parse_alter_table(None),
             Keyword::ICEBERG => {
                 self.expect_keyword(Keyword::TABLE)?;
@@ -15702,7 +15769,7 @@ impl<'a> Parser<'a> {
             _ => {
                 self.index = index;
                 self.expected_ref(
-                    "one of VIEW or MATERIALIZED VIEW or TYPE or COLLATION or TABLE or INDEX or FUNCTION or AGGREGATE or ROLE or POLICY or TRIGGER or CONNECTOR or ICEBERG or FOREIGN TABLE or SCHEMA or USER or OPERATOR or EXTENSION",
+                    "one of VIEW or MATERIALIZED VIEW or TYPE or COLLATION or DATABASE or TABLE or INDEX or FUNCTION or AGGREGATE or ROLE or POLICY or TRIGGER or CONNECTOR or ICEBERG or FOREIGN TABLE or SCHEMA or USER or OPERATOR or EXTENSION",
                     self.peek_token_ref(),
                 )
             }
@@ -15812,35 +15879,52 @@ impl<'a> Parser<'a> {
         } else if self.parse_keyword(Keyword::SUPPORT) {
             Some(AlterFunctionAction::Support(self.parse_object_name(false)?))
         } else if self.parse_keyword(Keyword::SET) {
-            let name = self.parse_object_name(false)?;
-            let value = if self.parse_keywords(&[Keyword::FROM, Keyword::CURRENT]) {
-                FunctionSetValue::FromCurrent
-            } else {
-                if !self.consume_token(&Token::Eq) && !self.parse_keyword(Keyword::TO) {
-                    return self.expected_ref("= or TO", self.peek_token_ref());
-                }
-                if self.parse_keyword(Keyword::DEFAULT) {
-                    FunctionSetValue::Default
-                } else {
-                    FunctionSetValue::Values(self.parse_comma_separated(Parser::parse_expr)?)
-                }
-            };
-            Some(AlterFunctionAction::Set(FunctionDefinitionSetParam {
-                name,
-                value,
-            }))
+            Some(AlterFunctionAction::Set(
+                self.parse_function_definition_set_param()?,
+            ))
         } else if self.parse_keyword(Keyword::RESET) {
-            let reset_config = if self.parse_keyword(Keyword::ALL) {
-                ResetConfig::ALL
-            } else {
-                ResetConfig::ConfigName(self.parse_object_name(false)?)
-            };
-            Some(AlterFunctionAction::Reset(reset_config))
+            Some(AlterFunctionAction::Reset(self.parse_reset_config()?))
         } else {
             None
         };
 
         Ok(action)
+    }
+
+    /// Parse `configuration_parameter { TO | = } { value [, ...] | DEFAULT }` or
+    /// `configuration_parameter FROM CURRENT`, after `SET`.
+    fn parse_function_definition_set_param(
+        &mut self,
+    ) -> Result<FunctionDefinitionSetParam, ParserError> {
+        let name = self.parse_object_name(false)?;
+        let value = if self.parse_keywords(&[Keyword::FROM, Keyword::CURRENT]) {
+            FunctionSetValue::FromCurrent
+        } else {
+            if !self.consume_token(&Token::Eq) && !self.parse_keyword(Keyword::TO) {
+                return self.expected_ref("= or TO", self.peek_token_ref());
+            }
+            if self.parse_keyword(Keyword::DEFAULT) {
+                FunctionSetValue::Default
+            } else {
+                FunctionSetValue::Values(self.parse_comma_separated(Parser::parse_expr)?)
+            }
+        };
+        Ok(FunctionDefinitionSetParam { name, value })
+    }
+
+    /// Parse what follows `RESET`, as a statement or in `ALTER ROLE` and `ALTER FUNCTION`.
+    fn parse_reset_config(&mut self) -> Result<ResetConfig, ParserError> {
+        Ok(if self.parse_keyword(Keyword::ALL) {
+            ResetConfig::ALL
+        } else if self.parse_keywords(&[Keyword::TIME, Keyword::ZONE]) {
+            ResetConfig::TimeZone
+        } else if self.parse_keywords(&[Keyword::TRANSACTION, Keyword::ISOLATION, Keyword::LEVEL]) {
+            ResetConfig::TransactionIsolationLevel
+        } else if self.parse_keywords(&[Keyword::SESSION, Keyword::AUTHORIZATION]) {
+            ResetConfig::SessionAuthorization
+        } else {
+            ResetConfig::ConfigName(self.parse_object_name(false)?)
+        })
     }
 
     fn parse_alter_function_actions(
@@ -17117,6 +17201,107 @@ impl<'a> Parser<'a> {
                 self.peek_token_ref(),
             )
         }
+    }
+
+    /// Parse a [Statement::AlterDatabase].
+    ///
+    /// [PostgreSQL Documentation](https://www.postgresql.org/docs/current/sql-alterdatabase.html)
+    pub fn parse_alter_database(&mut self) -> Result<AlterDatabase, ParserError> {
+        let name = self.parse_object_name(false)?;
+        let operation = if self.parse_keywords(&[Keyword::RENAME, Keyword::TO]) {
+            AlterDatabaseOperation::RenameTo {
+                new_name: self.parse_identifier()?,
+            }
+        } else if self.parse_keyword(Keyword::SET) {
+            if self.parse_special_set_keyword(Keyword::TABLESPACE) {
+                AlterDatabaseOperation::SetTablespace {
+                    tablespace_name: self.parse_identifier()?,
+                }
+            } else {
+                AlterDatabaseOperation::Set(self.parse_configuration_set()?)
+            }
+        } else if self.parse_keyword(Keyword::RESET) {
+            AlterDatabaseOperation::Reset(self.parse_reset_config()?)
+        } else if self.parse_keywords(&[Keyword::OWNER, Keyword::TO]) {
+            AlterDatabaseOperation::OwnerTo(self.parse_owner()?)
+        } else if self.parse_keywords(&[Keyword::REFRESH, Keyword::COLLATION, Keyword::VERSION]) {
+            AlterDatabaseOperation::RefreshCollationVersion
+        } else {
+            let with = self.parse_keyword(Keyword::WITH);
+            let mut options = vec![];
+            while let Some(option) = self.parse_alter_database_option()? {
+                options.push(option);
+            }
+            AlterDatabaseOperation::Options { with, options }
+        };
+
+        Ok(AlterDatabase { name, operation })
+    }
+
+    fn parse_alter_database_option(&mut self) -> Result<Option<AlterDatabaseOption>, ParserError> {
+        let name = if self.parse_keyword(Keyword::CONNECTION) {
+            self.expect_keyword_is(Keyword::LIMIT)?;
+            AlterDatabaseOptionName::ConnectionLimit
+        } else {
+            let token = self.next_token();
+            let Token::Word(word) = token.token else {
+                self.prev_token();
+                return Ok(None);
+            };
+            AlterDatabaseOptionName::Name(word.into_ident(token.span))
+        };
+        let _ = self.consume_token(&Token::Eq);
+        let value = self.parse_expr()?;
+        Ok(Some(AlterDatabaseOption { name, value }))
+    }
+
+    /// Parse the clause after `SET` that stores a configuration parameter
+    /// default, as in `ALTER DATABASE ... SET` and `ALTER ROLE ... SET`.
+    ///
+    /// [PostgreSQL Documentation](https://www.postgresql.org/docs/current/sql-set.html)
+    fn parse_configuration_set(&mut self) -> Result<ConfigurationSet, ParserError> {
+        let set = if self.parse_keywords(&[Keyword::TIME, Keyword::ZONE]) {
+            ConfigurationSet::TimeZone(self.parse_expr()?)
+        } else if self.parse_special_set_keyword(Keyword::SCHEMA) {
+            ConfigurationSet::Schema(self.parse_value()?)
+        } else if self.parse_special_set_keyword(Keyword::ROLE) {
+            ConfigurationSet::Role(self.parse_identifier()?)
+        } else if self.parse_special_set_keyword(Keyword::NAMES) {
+            ConfigurationSet::Names(
+                if matches!(self.peek_token_ref().token, Token::EOF | Token::SemiColon) {
+                    None
+                } else {
+                    Some(self.parse_expr()?)
+                },
+            )
+        } else if self.parse_keywords(&[Keyword::SESSION, Keyword::AUTHORIZATION]) {
+            ConfigurationSet::SessionAuthorization(if self.parse_keyword(Keyword::DEFAULT) {
+                SetSessionAuthorizationParamKind::Default
+            } else {
+                SetSessionAuthorizationParamKind::User(self.parse_identifier()?)
+            })
+        } else if self.parse_keywords(&[Keyword::XML, Keyword::OPTION]) {
+            ConfigurationSet::XmlOption(
+                match self.expect_one_of_keywords(&[Keyword::DOCUMENT, Keyword::CONTENT])? {
+                    Keyword::DOCUMENT => XmlOption::Document,
+                    _ => XmlOption::Content,
+                },
+            )
+        } else {
+            ConfigurationSet::Parameter(self.parse_function_definition_set_param()?)
+        };
+        Ok(set)
+    }
+
+    /// Consume `keyword` unless it names the parameter of a
+    /// `SET name { TO | = | FROM CURRENT }` assignment.
+    fn parse_special_set_keyword(&mut self, keyword: Keyword) -> bool {
+        let assignment_follows = match &self.peek_nth_token_ref(1).token {
+            Token::Eq => true,
+            Token::Word(w) => matches!(w.keyword, Keyword::TO | Keyword::FROM),
+            _ => false,
+        };
+        !assignment_follows && self.parse_keyword(keyword)
     }
 
     /// Parse a [Statement::AlterOperator]
@@ -18793,6 +18978,18 @@ impl<'a> Parser<'a> {
                 }
                 Keyword::JSON => Ok(DataType::JSON),
                 Keyword::JSONB => Ok(DataType::JSONB),
+                Keyword::VARIANT
+                    if !dialect_is!(dialect is SnowflakeDialect)
+                        || self.peek_token_ref().token != Token::LParen =>
+                {
+                    if self.consume_token(&Token::LParen) {
+                        let members = self.parse_comma_separated(Parser::parse_data_type)?;
+                        self.expect_token(&Token::RParen)?;
+                        Ok(DataType::Variant(members))
+                    } else {
+                        Ok(DataType::Variant(vec![]))
+                    }
+                }
                 Keyword::REGCLASS => Ok(DataType::Regclass),
                 Keyword::STRING => Ok(DataType::String(self.parse_optional_precision()?)),
                 Keyword::FIXEDSTRING => {
@@ -21641,6 +21838,14 @@ impl<'a> Parser<'a> {
 
         let connect_by = self.maybe_parse_connect_by()?;
 
+        let having_before_group_by = if self.dialect.supports_having_before_group_by()
+            && self.parse_keyword(Keyword::HAVING)
+        {
+            Some(self.parse_expr()?)
+        } else {
+            None
+        };
+
         let group_by = self
             .parse_optional_group_by()?
             .unwrap_or_else(|| GroupByExpr::Expressions(vec![], vec![]));
@@ -21663,7 +21868,9 @@ impl<'a> Parser<'a> {
             vec![]
         };
 
-        let having = if self.parse_keyword(Keyword::HAVING) {
+        let having = if having_before_group_by.is_some() {
+            having_before_group_by
+        } else if self.parse_keyword(Keyword::HAVING) {
             Some(self.parse_expr()?)
         } else {
             None
@@ -24343,12 +24550,12 @@ impl<'a> Parser<'a> {
             uses_odbc_syntax: false,
             parameters: FunctionArguments::None,
             args: FunctionArguments::List(args),
+            keep: None,
             filter: None,
             from_first: None,
             null_treatment: None,
             over: None,
             within_group: vec![],
-            keep: None,
         })))
     }
 
@@ -27133,12 +27340,12 @@ impl<'a> Parser<'a> {
                     args: arguments,
                     clauses: vec![],
                 }),
+                keep: None,
                 filter: None,
                 from_first: None,
                 null_treatment: None,
                 over: None,
                 within_group: vec![],
-                keep: None,
             },
         ))))
     }
@@ -27894,11 +28101,20 @@ impl<'a> Parser<'a> {
             Some(NonBlock::Nowait)
         } else if self.parse_keywords(&[Keyword::SKIP, Keyword::LOCKED]) {
             Some(NonBlock::SkipLocked)
-        } else {
-            None
-        };
-        let wait_seconds = if nonblock.is_none() && self.parse_keyword(Keyword::WAIT) {
-            Some(self.parse_literal_uint()?)
+        } else if self.dialect.supports_for_update_wait() && self.parse_keyword(Keyword::WAIT) {
+            // Snowflake accepts only an unsigned integer literal here; the
+            // shared upstream parse also admits fractions, placeholders and
+            // overflowing integers, which Snowflake rejects at parse time.
+            let value = if dialect_of!(self is SnowflakeDialect) {
+                let number = Self::parse_number_literal(
+                    self.parse_literal_uint()?.to_string(),
+                    Span::empty().start,
+                )?;
+                Value::Number(number, false).into()
+            } else {
+                self.parse_number_value()?
+            };
+            Some(NonBlock::Wait(value))
         } else {
             None
         };
@@ -27906,7 +28122,6 @@ impl<'a> Parser<'a> {
             lock_type,
             of,
             nonblock,
-            wait_seconds,
         })
     }
 
@@ -30430,19 +30645,8 @@ impl<'a> Parser<'a> {
 
     /// Parses a RESET statement
     fn parse_reset(&mut self) -> Result<ResetStatement, ParserError> {
-        if self.parse_keyword(Keyword::ALL) {
-            return Ok(ResetStatement { reset: Reset::ALL });
-        }
-
-        if self.parse_keywords(&[Keyword::SESSION, Keyword::AUTHORIZATION]) {
-            return Ok(ResetStatement {
-                reset: Reset::SessionAuthorization,
-            });
-        }
-
-        let obj = self.parse_object_name(false)?;
         Ok(ResetStatement {
-            reset: Reset::ConfigurationParameter(obj),
+            reset: self.parse_reset_config()?,
         })
     }
 
