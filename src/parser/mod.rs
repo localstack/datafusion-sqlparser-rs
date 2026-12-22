@@ -30091,9 +30091,9 @@ impl<'a> Parser<'a> {
             if let Some(filter) = self.parse_show_statement_filter()? {
                 filter_position = Some(ShowStatementFilterPosition::Infix(filter));
             }
-            show_in = self.maybe_parse_show_stmt_in_inner(allow_relation_identifier_generator)?;
+            show_in = self.maybe_parse_show_stmt_in_inner(allow_relation_identifier_generator, false)?;
         } else {
-            show_in = self.maybe_parse_show_stmt_in_inner(allow_relation_identifier_generator)?;
+            show_in = self.maybe_parse_show_stmt_in_inner(allow_relation_identifier_generator, false)?;
             if let Some(filter) = self.parse_show_statement_filter()? {
                 filter_position = Some(ShowStatementFilterPosition::Suffix(filter));
             }
@@ -30114,12 +30114,20 @@ impl<'a> Parser<'a> {
     pub fn maybe_parse_show_stmt_in(
         &mut self,
     ) -> Result<Option<ShowStatementIn>, ParserError> {
-        self.maybe_parse_show_stmt_in_inner(false)
+        self.maybe_parse_show_stmt_in_inner(false, false)
+    }
+
+    /// Parse a `SHOW` scope where a bare application scope can be followed by `LIMIT`.
+    pub fn maybe_parse_show_stmt_in_with_application_limit(
+        &mut self,
+    ) -> Result<Option<ShowStatementIn>, ParserError> {
+        self.maybe_parse_show_stmt_in_inner(false, true)
     }
 
     fn maybe_parse_show_stmt_in_inner(
         &mut self,
         allow_relation_identifier_generator: bool,
+        allow_bare_application_limit: bool,
     ) -> Result<Option<ShowStatementIn>, ParserError> {
         let clause = match self.parse_one_of_keywords(&[Keyword::FROM, Keyword::IN]) {
             Some(Keyword::FROM) => ShowStatementInClause::FROM,
@@ -30167,13 +30175,29 @@ impl<'a> Parser<'a> {
                 // may fail because the statement ends.
                 let application_package =
                     parent_kw == Keyword::APPLICATION && self.parse_keyword(Keyword::PACKAGE);
-                let parent_name = self.maybe_parse(|parser| {
-                    if allow_relation_identifier_generator && parent_kw == Keyword::TABLE {
-                        parser.parse_relation_name(false)
-                    } else {
-                        parser.parse_object_name(false)
-                    }
-                })?;
+                let parent_name = if allow_bare_application_limit
+                    && parent_kw == Keyword::APPLICATION
+                    && self.peek_keyword(Keyword::LIMIT)
+                    && !matches!(
+                        &self.peek_nth_token_ref(1).token,
+                        Token::EOF
+                            | Token::SemiColon
+                            | Token::Period
+                            | Token::Word(Word {
+                                keyword: Keyword::LIMIT,
+                                ..
+                            })
+                    ) {
+                    None
+                } else {
+                    self.maybe_parse(|parser| {
+                        if allow_relation_identifier_generator && parent_kw == Keyword::TABLE {
+                            parser.parse_relation_name(false)
+                        } else {
+                            parser.parse_object_name(false)
+                        }
+                    })?
+                };
                 match parent_kw {
                     Keyword::ACCOUNT => (Some(ShowStatementInParentType::Account), parent_name),
                     Keyword::APPLICATION if application_package => (
