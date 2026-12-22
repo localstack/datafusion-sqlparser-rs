@@ -7547,6 +7547,7 @@ pub enum Statement {
     ///   [ ROOTS = ( <root> ) | OVERLAP_POLICY = <policy>
     ///     | TASK_AUTO_RETRY_ATTEMPTS = <count>
     ///     | SUSPEND_TASK_AFTER_NUM_FAILURES = <count>
+    ///     | CONFIG = '<configuration>'
     ///     | COMMENT = '<string>' ] [ WHEN <expr> ]
     /// ```
     CreateTaskGraph {
@@ -7569,6 +7570,9 @@ pub enum Statement {
         comment: Option<String>,
         /// Optional graph schedule string; `None` when omitted or `SCHEDULE = NULL`.
         schedule: Option<String>,
+        /// Optional graph configuration string; `None` when omitted or
+        /// `CONFIG = NULL`. Its JSON content is validated later.
+        config: Option<String>,
         /// Optional graph-level `WHEN` condition; `None` when omitted.
         when_condition: Option<Expr>,
     },
@@ -12183,6 +12187,7 @@ impl fmt::Display for Statement {
                 suspend_task_after_num_failures,
                 comment,
                 schedule,
+                config,
                 when_condition,
             } => {
                 write!(
@@ -12209,6 +12214,13 @@ impl fmt::Display for Statement {
                 }
                 if let Some(failures) = suspend_task_after_num_failures {
                     write!(f, " SUSPEND_TASK_AFTER_NUM_FAILURES = {failures}")?;
+                }
+                if let Some(config) = config {
+                    write!(
+                        f,
+                        " CONFIG = {}",
+                        Value::SingleQuotedString(config.clone())
+                    )?;
                 }
                 if let Some(comment) = comment {
                     write!(f, " COMMENT = {}", Value::SingleQuotedString(comment.clone()))?;
