@@ -37,6 +37,7 @@ use crate::ast::{
     AlterStreamlitOperation, AlterTable, AlterTableOperation, AlterTableType, AlterTagOperation,
     AlterTaskGraphOperation, AlterTaskGraphProperty, AlterTaskGraphPropertyName,
     AlterTaskGraphPropertyValue, AlterTokenizationPolicyOperation,
+    TaskGraphDefault, TaskGraphDefaultKey, TaskGraphDefaultValue,
     BackupPolicyPhase, BackupSetTargetKind, CatalogRestAuthentication, CatalogRestBlock,
     CatalogRestConfig,
     CatalogSource, CatalogSyncNamespaceMode, CatalogTableFormat, ColumnOption, ColumnPolicy,
@@ -161,6 +162,13 @@ const RESERVED_KEYWORDS_FOR_TABLE_FACTOR: &[Keyword] = &[
 pub struct SnowflakeDialect;
 
 impl SnowflakeDialect {
+    /// Snowflake's reserved keywords, which a bare identifier cannot be.
+    pub fn is_reserved_keyword(keyword: Keyword) -> bool {
+        RESERVED_KEYWORDS_FOR_TABLE_FACTOR.contains(&keyword)
+    }
+}
+
+impl SnowflakeDialect {
     /// The Snowflake statement grammar minus the `BEGIN … END` scripting block.
     ///
     /// Deliberately kept out of [`Dialect::parse_statement`]: a scripting block
@@ -233,8 +241,9 @@ impl SnowflakeDialect {
             }
         }
 
-        // ALTER TASK GRAPH [ IF EXISTS ] <name> { SET <property> = <value> [, ...]
-        //                                           | UNSET <property> [, ...] }.
+        // ALTER TASK GRAPH [ IF EXISTS ] <name>
+        //     { SET <property> = <value> [, ...] | UNSET <property> [, ...]
+        //     | SET TASK_DEFAULTS ( ... ) | UNSET TASK_DEFAULTS ( ... ) }.
         // Only the complete graph form wins over a classic task whose name
         // starts with GRAPH; every other shape falls through to classic
         // ALTER TASK, which resolves the name GRAPH as a task.
@@ -243,9 +252,19 @@ impl SnowflakeDialect {
             let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
             let name = parser.parse_object_name(false)?;
             let operation = if parser.parse_keyword(Keyword::SET) {
-                AlterTaskGraphOperation::Set(parse_alter_task_graph_properties(parser)?)
+                if parser.parse_keyword(Keyword::TASK_DEFAULTS) {
+                    AlterTaskGraphOperation::SetTaskDefaults(parse_task_graph_defaults(parser)?)
+                } else {
+                    AlterTaskGraphOperation::Set(parse_alter_task_graph_properties(parser)?)
+                }
             } else if parser.parse_keyword(Keyword::UNSET) {
-                AlterTaskGraphOperation::Unset(parse_alter_task_graph_property_names(parser)?)
+                if parser.parse_keyword(Keyword::TASK_DEFAULTS) {
+                    AlterTaskGraphOperation::UnsetTaskDefaults(parse_task_graph_default_keys(
+                        parser,
+                    )?)
+                } else {
+                    AlterTaskGraphOperation::Unset(parse_alter_task_graph_property_names(parser)?)
+                }
             } else {
                 return parser.expected("SET or UNSET after ALTER TASK GRAPH", parser.peek_token());
             };
@@ -2835,6 +2854,115 @@ fn parse_task_graph_comment(
         return Ok(Some(parser.parse_comment_value()?));
     }
     parser.expected("string literal", parser.peek_token())
+}
+
+/// Parse the `( key = value, ... )` list of `SET TASK_DEFAULTS`. Unknown keys
+/// and per-key operand types are validated before this parser sees them
+/// (`crates/parser/src/task_graph.rs`), so a key here is always documented.
+fn parse_task_graph_defaults(parser: &mut Parser) -> Result<Vec<TaskGraphDefault>, ParserError> {
+    parser.expect_token(&Token::LParen)?;
+    let mut defaults = vec![parse_task_graph_default(parser)?];
+    loop {
+        match parser.peek_token_ref().token {
+            Token::RParen => break,
+            Token::Comma => {
+                parser.next_token();
+                defaults.push(parse_task_graph_default(parser)?);
+            }
+            // Snowflake accepts adjacent entries without a comma
+            // (`COMMENT = 'a' LOG_LEVEL = 'b'`).
+            Token::Word(_) => defaults.push(parse_task_graph_default(parser)?),
+            _ => return parser.expected("task default parameter", parser.peek_token()),
+        }
+    }
+    parser.expect_token(&Token::RParen)?;
+    Ok(defaults)
+}
+
+fn parse_task_graph_default(parser: &mut Parser) -> Result<TaskGraphDefault, ParserError> {
+    if parser.parse_keywords(&[Keyword::EXECUTE, Keyword::AS, Keyword::USER]) {
+        return Ok(TaskGraphDefault {
+            key: TaskGraphDefaultKey::ExecuteAsUser,
+            value: TaskGraphDefaultValue::Ident(parser.parse_identifier()?),
+        });
+    }
+    let key = parse_task_graph_default_key(parser)?;
+    parser.expect_token(&Token::Eq)?;
+    let value = parse_task_graph_default_value(parser)?;
+    Ok(TaskGraphDefault { key, value })
+}
+
+/// Parse the `( key, ... )` list of `UNSET TASK_DEFAULTS`.
+fn parse_task_graph_default_keys(
+    parser: &mut Parser,
+) -> Result<Vec<TaskGraphDefaultKey>, ParserError> {
+    parser.expect_token(&Token::LParen)?;
+    let keys = parser.parse_comma_separated(|parser| {
+        if parser.parse_keywords(&[Keyword::EXECUTE, Keyword::AS, Keyword::USER]) {
+            return Ok(TaskGraphDefaultKey::ExecuteAsUser);
+        }
+        parse_task_graph_default_key(parser)
+    })?;
+    parser.expect_token(&Token::RParen)?;
+    Ok(keys)
+}
+
+fn parse_task_graph_default_key(parser: &mut Parser) -> Result<TaskGraphDefaultKey, ParserError> {
+    let Token::Word(word) = &parser.peek_token_ref().token else {
+        return parser.expected("task default parameter", parser.peek_token());
+    };
+    // A quoted name is a different parameter, never the documented key.
+    let key = word
+        .quote_style
+        .is_none()
+        .then(|| TaskGraphDefaultKey::from_name(&word.value))
+        .flatten();
+    let Some(key) = key else {
+        return parser.expected("task default parameter", parser.peek_token());
+    };
+    parser.next_token();
+    Ok(key)
+}
+
+fn parse_task_graph_default_value(
+    parser: &mut Parser,
+) -> Result<TaskGraphDefaultValue, ParserError> {
+    match &parser.peek_token_ref().token {
+        Token::Word(word)
+            if matches!(word.keyword, Keyword::TRUE | Keyword::FALSE | Keyword::NULL) =>
+        {
+            let raw = word.value.clone();
+            let is_null = word.keyword == Keyword::NULL;
+            parser.next_token();
+            Ok(if is_null {
+                TaskGraphDefaultValue::Null(raw)
+            } else {
+                TaskGraphDefaultValue::Boolean(raw)
+            })
+        }
+        Token::Minus => {
+            parser.next_token();
+            let Token::Number(value, _) = &parser.peek_token_ref().token else {
+                return parser.expected("number", parser.peek_token());
+            };
+            let value = format!("-{value}");
+            parser.next_token();
+            Ok(TaskGraphDefaultValue::Number(value))
+        }
+        Token::Number(value, _) => {
+            let value = value.clone();
+            parser.next_token();
+            Ok(TaskGraphDefaultValue::Number(value))
+        }
+        Token::SingleQuotedString(value)
+        | Token::DollarQuotedString(DollarQuotedString { value, tag: None }) => {
+            let value = value.clone();
+            parser.next_token();
+            Ok(TaskGraphDefaultValue::String(value))
+        }
+        Token::Word(_) => Ok(TaskGraphDefaultValue::Ident(parser.parse_identifier()?)),
+        _ => parser.expected("task default value", parser.peek_token()),
+    }
 }
 
 /// Parse the `SET <property> = <value> [, ...]` list of `ALTER TASK GRAPH`.
