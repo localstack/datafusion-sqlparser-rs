@@ -19640,6 +19640,10 @@ pub enum AlterTaskGraphOperation {
     Set(Vec<AlterTaskGraphProperty>),
     /// `UNSET <property> [, ...]`
     Unset(Vec<AlterTaskGraphPropertyName>),
+    /// `SET TASK_DEFAULTS (key = value, ...)`; merged into the staged defaults.
+    SetTaskDefaults(Vec<TaskGraphDefault>),
+    /// `UNSET TASK_DEFAULTS (key, ...)`; only the named entries are removed.
+    UnsetTaskDefaults(Vec<TaskGraphDefaultKey>),
 }
 
 impl fmt::Display for AlterTaskGraphOperation {
@@ -19655,6 +19659,144 @@ impl fmt::Display for AlterTaskGraphOperation {
                 "UNSET {}",
                 display_comma_separated(properties.as_slice())
             ),
+            AlterTaskGraphOperation::SetTaskDefaults(defaults) => {
+                write!(f, "SET TASK_DEFAULTS (")?;
+                display_comma_separated(defaults).fmt(f)?;
+                write!(f, ")")
+            }
+            AlterTaskGraphOperation::UnsetTaskDefaults(keys) => {
+                write!(f, "UNSET TASK_DEFAULTS (")?;
+                display_comma_separated(keys).fmt(f)?;
+                write!(f, ")")
+            }
+        }
+    }
+}
+
+/// One `key = value` entry of `ALTER TASK GRAPH … SET TASK_DEFAULTS`, or the
+/// `EXECUTE AS USER <user>` form.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct TaskGraphDefault {
+    /// The parameter name.
+    pub key: TaskGraphDefaultKey,
+    /// The parameter value.
+    pub value: TaskGraphDefaultValue,
+}
+
+impl fmt::Display for TaskGraphDefault {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if self.key == TaskGraphDefaultKey::ExecuteAsUser {
+            write!(f, "EXECUTE AS USER {}", self.value)
+        } else {
+            write!(f, "{} = {}", self.key, self.value)
+        }
+    }
+}
+
+/// A documented `TASK_DEFAULTS` key. The names match the staged
+/// `task_defaults` object's keys (lowercase); matching is case-insensitive.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum TaskGraphDefaultKey {
+    /// `WAREHOUSE`
+    Warehouse,
+    /// `USER_TASK_MANAGED_INITIAL_WAREHOUSE_SIZE`
+    UserTaskManagedInitialWarehouseSize,
+    /// `TARGET_COMPLETION_INTERVAL`
+    TargetCompletionInterval,
+    /// `SERVERLESS_TASK_MIN_STATEMENT_SIZE`
+    ServerlessTaskMinStatementSize,
+    /// `SERVERLESS_TASK_MAX_STATEMENT_SIZE`
+    ServerlessTaskMaxStatementSize,
+    /// `USER_TASK_TIMEOUT_MS`
+    UserTaskTimeoutMs,
+    /// `EXECUTE AS USER`
+    ExecuteAsUser,
+    /// `COMMENT`
+    Comment,
+    /// `LOG_LEVEL`
+    LogLevel,
+    /// `TRACE_LEVEL`
+    TraceLevel,
+}
+
+impl TaskGraphDefaultKey {
+    /// Match a documented parameter name (case-insensitively).
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name.to_ascii_uppercase().as_str() {
+            "WAREHOUSE" => Self::Warehouse,
+            "USER_TASK_MANAGED_INITIAL_WAREHOUSE_SIZE" => {
+                Self::UserTaskManagedInitialWarehouseSize
+            }
+            "TARGET_COMPLETION_INTERVAL" => Self::TargetCompletionInterval,
+            "SERVERLESS_TASK_MIN_STATEMENT_SIZE" => Self::ServerlessTaskMinStatementSize,
+            "SERVERLESS_TASK_MAX_STATEMENT_SIZE" => Self::ServerlessTaskMaxStatementSize,
+            "USER_TASK_TIMEOUT_MS" => Self::UserTaskTimeoutMs,
+            "EXECUTE AS USER" => Self::ExecuteAsUser,
+            "COMMENT" => Self::Comment,
+            "LOG_LEVEL" => Self::LogLevel,
+            "TRACE_LEVEL" => Self::TraceLevel,
+            _ => return None,
+        })
+    }
+
+    /// The staged `task_defaults` object key.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Warehouse => "warehouse",
+            Self::UserTaskManagedInitialWarehouseSize => {
+                "user_task_managed_initial_warehouse_size"
+            }
+            Self::TargetCompletionInterval => "target_completion_interval",
+            Self::ServerlessTaskMinStatementSize => "serverless_task_min_statement_size",
+            Self::ServerlessTaskMaxStatementSize => "serverless_task_max_statement_size",
+            Self::UserTaskTimeoutMs => "user_task_timeout_ms",
+            Self::ExecuteAsUser => "execute_as_user",
+            Self::Comment => "comment",
+            Self::LogLevel => "log_level",
+            Self::TraceLevel => "trace_level",
+        }
+    }
+}
+
+impl fmt::Display for TaskGraphDefaultKey {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if *self == Self::ExecuteAsUser {
+            return write!(f, "EXECUTE AS USER");
+        }
+        write!(f, "{}", self.name().to_ascii_uppercase())
+    }
+}
+
+/// A `TASK_DEFAULTS` operand, kept in the source form Snowflake's per-key
+/// typing and staging depend on: a single-quoted string keeps its unescaped
+/// content, an identifier its quote style, and every other literal its raw
+/// text (`true`, `null`, `1.50`, `-5`).
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum TaskGraphDefaultValue {
+    /// A bare or quoted identifier.
+    Ident(Ident),
+    /// A single-quoted string literal, unescaped.
+    String(String),
+    /// A numeric literal, exactly as written.
+    Number(String),
+    /// `TRUE` / `FALSE`, exactly as written.
+    Boolean(String),
+    /// `NULL`, exactly as written.
+    Null(String),
+}
+
+impl fmt::Display for TaskGraphDefaultValue {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Ident(ident) => ident.fmt(f),
+            Self::String(value) => Value::SingleQuotedString(value.clone()).fmt(f),
+            Self::Number(raw) | Self::Boolean(raw) | Self::Null(raw) => f.write_str(raw),
         }
     }
 }

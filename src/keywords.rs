@@ -1288,6 +1288,7 @@ define_keywords!(
     TASK,
     TASKS,
     TASK_AUTO_RETRY_ATTEMPTS,
+    TASK_DEFAULTS,
     TBLPROPERTIES,
     TEMP,
     TEMPLATE,
