@@ -3005,14 +3005,16 @@ fn parse_alter_task_graph_property_name(
     Ok(AlterTaskGraphPropertyName { raw, value })
 }
 
-fn parse_alter_task_graph_property_value(
+/// A scalar `ALTER TASK GRAPH` property value: `NULL`, a boolean, a quoted
+/// string, a number or a negated number. Returns `None` when the next token
+/// is not a scalar, leaving a name, identifier or list to the caller.
+fn parse_alter_task_graph_scalar_value(
     parser: &mut Parser,
-) -> Result<AlterTaskGraphPropertyValue, ParserError> {
-    let token = parser.peek_token_ref().clone();
-    match &token.token {
+) -> Result<Option<AlterTaskGraphPropertyValue>, ParserError> {
+    match &parser.peek_token_ref().token {
         Token::Word(word) if word.quote_style.is_none() && word.keyword == Keyword::NULL => {
             parser.next_token();
-            Ok(AlterTaskGraphPropertyValue::Null)
+            Ok(Some(AlterTaskGraphPropertyValue::Null))
         }
         Token::Word(word)
             if word.quote_style.is_none()
@@ -3020,15 +3022,15 @@ fn parse_alter_task_graph_property_value(
         {
             let value = word.keyword == Keyword::TRUE;
             parser.next_token();
-            Ok(AlterTaskGraphPropertyValue::Boolean(value))
+            Ok(Some(AlterTaskGraphPropertyValue::Boolean(value)))
         }
-        Token::SingleQuotedString(_) | Token::DollarQuotedString(_) => Ok(
+        Token::SingleQuotedString(_) | Token::DollarQuotedString(_) => Ok(Some(
             AlterTaskGraphPropertyValue::String(parser.parse_comment_value()?),
-        ),
+        )),
         Token::Number(value, _) => {
             let value = value.clone();
             parser.next_token();
-            Ok(AlterTaskGraphPropertyValue::Number(value))
+            Ok(Some(AlterTaskGraphPropertyValue::Number(value)))
         }
         Token::Minus => {
             let Token::Number(value, _) = &parser.peek_nth_token_ref(1).token else {
@@ -3038,9 +3040,41 @@ fn parse_alter_task_graph_property_value(
             let value = value.clone();
             parser.next_token();
             parser.next_token();
-            Ok(AlterTaskGraphPropertyValue::NegativeNumber(value))
+            Ok(Some(AlterTaskGraphPropertyValue::NegativeNumber(value)))
         }
+        _ => Ok(None),
+    }
+}
+
+fn parse_alter_task_graph_property_value(
+    parser: &mut Parser,
+) -> Result<AlterTaskGraphPropertyValue, ParserError> {
+    let token = parser.peek_token_ref().clone();
+    if matches!(&token.token, Token::LParen) {
+        parser.next_token();
+        let mut values = Vec::new();
+        if !parser.consume_token(&Token::RParen) {
+            loop {
+                values.push(parse_alter_task_graph_list_value(parser)?);
+                if parser.consume_token(&Token::Comma) {
+                    continue;
+                }
+                parser.expect_token(&Token::RParen)?;
+                break;
+            }
+        }
+        return Ok(AlterTaskGraphPropertyValue::List(values));
+    }
+    if let Some(value) = parse_alter_task_graph_scalar_value(parser)? {
+        return Ok(value);
+    }
+    match &token.token {
         Token::Word(word) => {
+            if matches!(parser.peek_nth_token_ref(1).token, Token::Period) {
+                return Ok(AlterTaskGraphPropertyValue::Name(
+                    parser.parse_object_name(false)?,
+                ));
+            }
             let value = word.value.clone();
             let quoted = word.quote_style.is_some();
             parser.next_token();
@@ -3048,6 +3082,20 @@ fn parse_alter_task_graph_property_value(
         }
         _ => parser.expected("property value", token),
     }
+}
+
+/// One element of a parenthesized `ROOTS`/`FINALIZER` list. A bare or quoted
+/// word is a possibly-qualified task name; the scalar shapes are kept so the
+/// rewriter can reproduce Snowflake's value/type rejection.
+fn parse_alter_task_graph_list_value(
+    parser: &mut Parser,
+) -> Result<AlterTaskGraphPropertyValue, ParserError> {
+    if let Some(value) = parse_alter_task_graph_scalar_value(parser)? {
+        return Ok(value);
+    }
+    Ok(AlterTaskGraphPropertyValue::Name(
+        parser.parse_object_name(false)?,
+    ))
 }
 
 /// Parse the optional `SCHEDULE = '<string>'` value of `CREATE TASK GRAPH`.
