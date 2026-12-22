@@ -7544,7 +7544,7 @@ pub enum Statement {
     /// ```sql
     /// CREATE [ OR REPLACE ] TASK GRAPH [ IF NOT EXISTS ] <name>
     ///   [ SCHEDULE = '<schedule>' ]
-    ///   [ ROOTS = ( <root> ) | OVERLAP_POLICY = <policy>
+    ///   [ ROOTS = ( <root> ) | FINALIZER = <task> | OVERLAP_POLICY = <policy>
     ///     | TASK_AUTO_RETRY_ATTEMPTS = <count>
     ///     | SUSPEND_TASK_AFTER_NUM_FAILURES = <count>
     ///     | CONFIG = '<configuration>'
@@ -7559,6 +7559,8 @@ pub enum Statement {
         name: ObjectName,
         /// Root task names attached to the graph.
         roots: Vec<ObjectName>,
+        /// Optional graph finalizer task; `None` when omitted or explicitly `NULL`.
+        finalizer: Option<ObjectName>,
         /// Staged overlap policy; `None` when omitted or explicitly `NULL`.
         overlap_policy: Option<TaskGraphPropertyValue>,
         /// Staged automatic retry attempts; `None` when omitted or `NULL`.
@@ -12182,6 +12184,7 @@ impl fmt::Display for Statement {
                 if_not_exists,
                 name,
                 roots,
+                finalizer,
                 overlap_policy,
                 task_auto_retry_attempts,
                 suspend_task_after_num_failures,
@@ -12205,6 +12208,9 @@ impl fmt::Display for Statement {
                 }
                 if !roots.is_empty() {
                     write!(f, " ROOTS = ({})", display_comma_separated(roots))?;
+                }
+                if let Some(finalizer) = finalizer {
+                    write!(f, " FINALIZER = {finalizer}")?;
                 }
                 if let Some(policy) = overlap_policy {
                     write!(f, " OVERLAP_POLICY = {policy}")?;
