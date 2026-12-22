@@ -243,10 +243,16 @@ impl SnowflakeDialect {
 
         // ALTER TASK GRAPH [ IF EXISTS ] <name>
         //     { SET <property> = <value> [, ...] | UNSET <property> [, ...]
-        //     | SET TASK_DEFAULTS ( ... ) | UNSET TASK_DEFAULTS ( ... ) }.
+        //     | SET TASK_DEFAULTS ( ... ) | UNSET TASK_DEFAULTS ( ... )
+        //     | MODIFY WHEN <condition> | REMOVE WHEN }.
         // Only the complete graph form wins over a classic task whose name
         // starts with GRAPH; every other shape falls through to classic
-        // ALTER TASK, which resolves the name GRAPH as a task.
+        // ALTER TASK, which resolves the name GRAPH as a task. An incomplete
+        // `MODIFY`/`REMOVE` clause falls through too, and the parser
+        // diagnostics reproduce Cloud's positioned error once classic parsing
+        // fails. A `WHEN` condition that parses but Cloud rejects (`XOR`,
+        // `IS [NOT] TRUE|FALSE|UNKNOWN`) is kept in the graph AST and rejected
+        // by the transform, which knows the statement is a graph.
         if let Ok(Some(statement)) = parser.maybe_parse(|parser| {
             parser.expect_keywords(&[Keyword::ALTER, Keyword::TASK, Keyword::GRAPH])?;
             let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
@@ -265,8 +271,21 @@ impl SnowflakeDialect {
                 } else {
                     AlterTaskGraphOperation::Unset(parse_alter_task_graph_property_names(parser)?)
                 }
+            } else if parser.parse_keyword(Keyword::MODIFY) {
+                if !parser.parse_keyword(Keyword::WHEN) {
+                    return parser.expected("WHEN after ALTER TASK GRAPH MODIFY", parser.peek_token());
+                }
+                AlterTaskGraphOperation::ModifyWhen(parser.parse_expr()?)
+            } else if parser.parse_keyword(Keyword::REMOVE) {
+                if !parser.parse_keyword(Keyword::WHEN) {
+                    return parser.expected("WHEN after ALTER TASK GRAPH REMOVE", parser.peek_token());
+                }
+                AlterTaskGraphOperation::RemoveWhen
             } else {
-                return parser.expected("SET or UNSET after ALTER TASK GRAPH", parser.peek_token());
+                return parser.expected(
+                    "SET, UNSET, MODIFY, or REMOVE after ALTER TASK GRAPH",
+                    parser.peek_token(),
+                );
             };
             if !matches!(parser.peek_token_ref().token, Token::EOF | Token::SemiColon) {
                 return parser.expected_ref("end of statement", parser.peek_token_ref());
