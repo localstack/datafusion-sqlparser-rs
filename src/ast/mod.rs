@@ -19650,6 +19650,10 @@ pub enum AlterTaskGraphOperation {
     SetTaskDefaults(Vec<TaskGraphDefault>),
     /// `UNSET TASK_DEFAULTS (key, ...)`; only the named entries are removed.
     UnsetTaskDefaults(Vec<TaskGraphDefaultKey>),
+    /// `MODIFY WHEN <condition>`; replaces the graph's staged condition.
+    ModifyWhen(Expr),
+    /// `REMOVE WHEN`; clears the graph's staged condition.
+    RemoveWhen,
 }
 
 impl fmt::Display for AlterTaskGraphOperation {
@@ -19675,6 +19679,10 @@ impl fmt::Display for AlterTaskGraphOperation {
                 display_comma_separated(keys).fmt(f)?;
                 write!(f, ")")
             }
+            AlterTaskGraphOperation::ModifyWhen(condition) => {
+                write!(f, "MODIFY WHEN {condition}")
+            }
+            AlterTaskGraphOperation::RemoveWhen => write!(f, "REMOVE WHEN"),
         }
     }
 }
