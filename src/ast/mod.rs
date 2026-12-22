@@ -19861,6 +19861,10 @@ pub enum AlterTaskGraphPropertyValue {
         /// Whether the identifier was written with quotes.
         quoted: bool,
     },
+    /// A possibly-qualified task name (`db.schema.task`).
+    Name(ObjectName),
+    /// A parenthesized list of values, as `ROOTS` and `FINALIZER` accept.
+    List(Vec<AlterTaskGraphPropertyValue>),
 }
 
 impl fmt::Display for AlterTaskGraphPropertyValue {
@@ -19875,6 +19879,10 @@ impl fmt::Display for AlterTaskGraphPropertyValue {
             AlterTaskGraphPropertyValue::Boolean(value) => write!(f, "{value}"),
             AlterTaskGraphPropertyValue::Identifier { value, quoted } => {
                 fmt_ident(f, value, quoted.then_some('"'))
+            }
+            AlterTaskGraphPropertyValue::Name(name) => write!(f, "{name}"),
+            AlterTaskGraphPropertyValue::List(values) => {
+                write!(f, "({})", display_comma_separated(values.as_slice()))
             }
         }
     }
