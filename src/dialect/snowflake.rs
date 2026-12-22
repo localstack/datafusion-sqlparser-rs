@@ -1191,6 +1191,8 @@ impl SnowflakeDialect {
                         parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
                     let name = parser.parse_object_name(false)?;
                     let mut roots = None;
+                    let mut finalizer = None;
+                    let mut finalizer_seen = false;
                     let mut overlap_policy = None;
                     let mut task_auto_retry_attempts = None;
                     let mut suspend_task_after_num_failures = None;
@@ -1221,6 +1223,18 @@ impl SnowflakeDialect {
                                 Token::RParen,
                             )?);
                             parser.expect_token(&Token::RParen)?;
+                        } else if parser.peek_keyword(Keyword::FINALIZER) {
+                            if finalizer_seen {
+                                break;
+                            }
+                            finalizer_seen = true;
+                            parser.next_token();
+                            parser.expect_token(&Token::Eq)?;
+                            // `FINALIZER = NULL` is the documented spelling of
+                            // an omitted finalizer, like `ROOTS = ()`.
+                            if !parser.parse_keyword(Keyword::NULL) {
+                                finalizer = Some(parser.parse_object_name(false)?);
+                            }
                         } else if parser.peek_keyword(Keyword::OVERLAP_POLICY) {
                             if overlap_policy.is_some() {
                                 break;
@@ -1288,6 +1302,7 @@ impl SnowflakeDialect {
                         if_not_exists,
                         name,
                         roots: roots.unwrap_or_default(),
+                        finalizer,
                         overlap_policy,
                         task_auto_retry_attempts,
                         suspend_task_after_num_failures,

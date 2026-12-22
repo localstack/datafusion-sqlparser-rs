@@ -509,6 +509,7 @@ define_keywords!(
     FINALFUNC_EXTRA,
     FINALFUNC_MODIFY,
     FINALIZE,
+    FINALIZER,
     FIRST,
     FIRST_NAME,
     FIRST_VALUE,
