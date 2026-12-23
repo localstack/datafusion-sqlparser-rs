@@ -274,15 +274,16 @@ pub enum AlterTableOperation {
         /// MySQL `ALTER TABLE` only  [FIRST | AFTER column_name]
         column_position: Option<MySQLColumnPosition>,
     },
-    /// `ADD [COLUMN] [IF NOT EXISTS] <column_def> [, <column_def>, ...]`
+    /// `ADD [COLUMN] [IF NOT EXISTS] <column_def> [, [IF NOT EXISTS] <column_def>, ...]`
     ///
     /// Snowflake multi-column add: a single `ADD [COLUMN]` keyword followed by
-    /// a comma-separated list of column definitions.
+    /// a comma-separated list of column definitions. The guard binds to the
+    /// column definition it precedes, so each entry carries its own flag.
     AddColumns {
         /// `[COLUMN]`.
         column_keyword: bool,
-        /// `[IF NOT EXISTS]`
-        if_not_exists: bool,
+        /// `[IF NOT EXISTS]` per column, parallel to `column_defs`.
+        column_if_not_exists: Vec<bool>,
         /// The column definitions to add.
         column_defs: Vec<ColumnDef>,
     },
@@ -1119,17 +1120,27 @@ impl fmt::Display for AlterTableOperation {
             }
             AlterTableOperation::AddColumns {
                 column_keyword,
-                if_not_exists,
+                column_if_not_exists,
                 column_defs,
             } => {
                 write!(f, "ADD")?;
                 if *column_keyword {
                     write!(f, " COLUMN")?;
                 }
-                if *if_not_exists {
-                    write!(f, " IF NOT EXISTS")?;
+                write!(f, " ")?;
+                for (index, (column_def, if_not_exists)) in column_defs
+                    .iter()
+                    .zip(column_if_not_exists.iter())
+                    .enumerate()
+                {
+                    if index > 0 {
+                        write!(f, ", ")?;
+                    }
+                    if *if_not_exists {
+                        write!(f, "IF NOT EXISTS ")?;
+                    }
+                    write!(f, "{column_def}")?;
                 }
-                write!(f, " {}", display_comma_separated(column_defs))?;
                 Ok(())
             }
             AlterTableOperation::AddProjection {
