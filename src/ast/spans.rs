@@ -1757,7 +1757,7 @@ impl Spanned for AlterTableOperation {
             } => column_def.span(),
             AlterTableOperation::AddColumns {
                 column_keyword: _,
-                if_not_exists: _,
+                column_if_not_exists: _,
                 column_defs,
             } => union_spans(column_defs.iter().map(|c| c.span())),
             AlterTableOperation::AddProjection {
