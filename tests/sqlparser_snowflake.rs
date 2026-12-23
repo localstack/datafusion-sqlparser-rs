@@ -11439,6 +11439,7 @@ fn parse_create_semantic_view_preserves_clause_order() {
         .clauses
         .iter()
         .map(|clause| match clause {
+            SemanticViewClause::Imports(_) => "IMPORTS",
             SemanticViewClause::Tables(_) => "TABLES",
             SemanticViewClause::Relationships(_) => "RELATIONSHIPS",
             SemanticViewClause::Facts(_) => "FACTS",

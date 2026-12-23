@@ -2367,12 +2367,120 @@ impl fmt::Display for SemanticViewNonAdditiveDimension {
     }
 }
 
+/// One calculation selector in an `IMPORTS ( ... )` declaration: `*`,
+/// `<table_alias>.*`, or `[<table_alias>.]<name>`.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum SemanticViewImportSelector {
+    /// `*` — every public calculation of that type, evaluated on each query.
+    All,
+    /// `<table_alias>.*` — every public calculation of that type on one table.
+    TableAll(Ident),
+    /// `[<table_alias>.]<name>` — one named calculation.
+    Name {
+        /// The optional logical table qualifier.
+        table_alias: Option<Ident>,
+        /// The calculation name.
+        name: Ident,
+    },
+}
+
+impl fmt::Display for SemanticViewImportSelector {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            SemanticViewImportSelector::All => write!(f, "*"),
+            SemanticViewImportSelector::TableAll(alias) => write!(f, "{alias}.*"),
+            SemanticViewImportSelector::Name {
+                table_alias: Some(alias),
+                name,
+            } => write!(f, "{alias}.{name}"),
+            SemanticViewImportSelector::Name {
+                table_alias: None,
+                name,
+            } => write!(f, "{name}"),
+        }
+    }
+}
+
+/// `{ INCLUDE | IGNORE }` for an `AI_*` inheritance clause of one import.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum SemanticViewImportAiAction {
+    /// `INCLUDE`
+    Include,
+    /// `IGNORE`
+    Ignore,
+}
+
+impl fmt::Display for SemanticViewImportAiAction {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            SemanticViewImportAiAction::Include => write!(f, "INCLUDE"),
+            SemanticViewImportAiAction::Ignore => write!(f, "IGNORE"),
+        }
+    }
+}
+
+/// One `importDef` of the `IMPORTS ( ... )` clause: the qualified identity of
+/// another semantic view plus the optional per-type selector lists and AI
+/// metadata inheritance flags. A `None` selector list means "all calculations
+/// of that type" (the documented default); an empty list never arises from
+/// parsing.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct SemanticViewImport {
+    /// The imported semantic view's written name, before name resolution.
+    pub name: ObjectName,
+    /// `METRICS ( ... )`
+    pub metrics: Option<Vec<SemanticViewImportSelector>>,
+    /// `FACTS ( ... )`
+    pub facts: Option<Vec<SemanticViewImportSelector>>,
+    /// `DIMENSIONS ( ... )`
+    pub dimensions: Option<Vec<SemanticViewImportSelector>>,
+    /// `AI_SQL_GENERATION { INCLUDE | IGNORE }`
+    pub ai_sql_generation: Option<SemanticViewImportAiAction>,
+    /// `AI_QUESTION_CATEGORIZATION { INCLUDE | IGNORE }`
+    pub ai_question_categorization: Option<SemanticViewImportAiAction>,
+    /// `AI_VERIFIED_QUERIES { INCLUDE | IGNORE }`
+    pub ai_verified_queries: Option<SemanticViewImportAiAction>,
+}
+
+impl fmt::Display for SemanticViewImport {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", self.name)?;
+        if let Some(items) = &self.metrics {
+            write!(f, " METRICS ({})", display_comma_separated(items))?;
+        }
+        if let Some(items) = &self.facts {
+            write!(f, " FACTS ({})", display_comma_separated(items))?;
+        }
+        if let Some(items) = &self.dimensions {
+            write!(f, " DIMENSIONS ({})", display_comma_separated(items))?;
+        }
+        if let Some(action) = self.ai_sql_generation {
+            write!(f, " AI_SQL_GENERATION {action}")?;
+        }
+        if let Some(action) = self.ai_question_categorization {
+            write!(f, " AI_QUESTION_CATEGORIZATION {action}")?;
+        }
+        if let Some(action) = self.ai_verified_queries {
+            write!(f, " AI_VERIFIED_QUERIES {action}")?;
+        }
+        Ok(())
+    }
+}
+
 /// One clause of a `CREATE SEMANTIC VIEW`. The clauses are stored in
 /// declaration order so the original ordering survives round-tripping.
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
 pub enum SemanticViewClause {
+    /// `IMPORTS ( ... )`
+    Imports(Vec<SemanticViewImport>),
     /// `TABLES ( ... )`
     Tables(Vec<SemanticViewTable>),
     /// `RELATIONSHIPS ( ... )`
@@ -2388,6 +2496,9 @@ pub enum SemanticViewClause {
 impl fmt::Display for SemanticViewClause {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            SemanticViewClause::Imports(items) => {
+                write!(f, "IMPORTS ({})", display_comma_separated(items))
+            }
             SemanticViewClause::Tables(items) => {
                 write!(f, "TABLES ({})", display_comma_separated(items))
             }

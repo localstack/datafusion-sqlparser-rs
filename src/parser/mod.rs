@@ -461,7 +461,7 @@ pub struct Parser<'a> {
     semantic_view_wildcard_alias_validator: Option<SemanticViewWildcardAliasValidator>,
     /// Whether a semantic view element expression may carry a level-of-detail
     /// clause, e.g. `SUM(t.amt) FIXED DIMENSIONS (t.cust)`.
-    pub(crate) semantic_view_lod: bool,
+    semantic_view_lod: bool,
     in_copy: bool,
     pub(crate) table_copy_list_grammar: TableCopyListGrammar,
     pub(crate) quoted_body_source: Option<Arc<str>>,
@@ -2074,6 +2074,14 @@ impl<'a> Parser<'a> {
     /// Parse a new expression.
     pub fn parse_expr(&mut self) -> Result<Expr, ParserError> {
         self.parse_subexpr(self.dialect.prec_unknown())
+    }
+
+    /// Parse a Snowflake semantic-view element expression with optional LOD syntax.
+    pub fn parse_semantic_view_element_expr(&mut self, allow_lod: bool) -> Result<Expr, ParserError> {
+        let previous_lod = core::mem::replace(&mut self.semantic_view_lod, allow_lod);
+        let result = self.parse_expr();
+        self.semantic_view_lod = previous_lod;
+        result
     }
 
     /// Parse expression with optional alias and order by.
