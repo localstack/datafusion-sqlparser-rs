@@ -1217,6 +1217,10 @@ impl SnowflakeDialect {
                     let mut suspend_task_after_num_failures = None;
                     let mut comment = None;
                     let mut comment_seen = false;
+                    let mut error_integration = None;
+                    let mut error_integration_seen = false;
+                    let mut success_integration = None;
+                    let mut success_integration_seen = false;
                     let mut schedule = None;
                     let mut schedule_seen = false;
                     let mut config = None;
@@ -1287,6 +1291,22 @@ impl SnowflakeDialect {
                             comment_seen = true;
                             parser.expect_token(&Token::Eq)?;
                             comment = parse_task_graph_comment(parser)?;
+                        } else if parser.peek_keyword(Keyword::ERROR_INTEGRATION) {
+                            if error_integration_seen {
+                                break;
+                            }
+                            parser.next_token();
+                            error_integration_seen = true;
+                            parser.expect_token(&Token::Eq)?;
+                            error_integration = parse_task_graph_integration(parser)?;
+                        } else if parser.peek_keyword(Keyword::SUCCESS_INTEGRATION) {
+                            if success_integration_seen {
+                                break;
+                            }
+                            parser.next_token();
+                            success_integration_seen = true;
+                            parser.expect_token(&Token::Eq)?;
+                            success_integration = parse_task_graph_integration(parser)?;
                         } else if parser.peek_keyword(Keyword::SCHEDULE) {
                             if schedule_seen {
                                 break;
@@ -1326,6 +1346,8 @@ impl SnowflakeDialect {
                         task_auto_retry_attempts,
                         suspend_task_after_num_failures,
                         comment,
+                        error_integration,
+                        success_integration,
                         schedule,
                         config,
                         when_condition,
@@ -3173,6 +3195,38 @@ fn parse_task_graph_config(
         }
         _ => parser.expected("string literal", parser.peek_token()),
     }
+}
+
+/// Parse the optional `ERROR_INTEGRATION = <name>` / `SUCCESS_INTEGRATION =
+/// <name>` value of `CREATE TASK GRAPH`. `NULL` leaves the graph without the
+/// integration. A number is read as an identifier here for the same reason the
+/// classic task's `SUCCESS_INTEGRATION` does; the clause diagnostic rejects it
+/// as an invalid parameter before this parser runs. A three-part name is folded
+/// into one identifier so the transform hands the extension the reference text.
+fn parse_task_graph_integration(
+    parser: &mut Parser,
+) -> Result<Option<Ident>, ParserError> {
+    if parser.parse_keyword(Keyword::NULL) {
+        return Ok(None);
+    }
+    if let Token::Number(value, _) = parser.peek_token().token.clone() {
+        parser.next_token();
+        return Ok(Some(Ident::new(value)));
+    }
+    let first = parser.parse_identifier()?;
+    if parser.consume_token(&Token::Period) {
+        let schema = parser.parse_identifier()?;
+        parser.expect_token(&Token::Period)?;
+        let name = parser.parse_identifier()?;
+        // A three-part reference is opaque text Cloud echoes with the written
+        // case. Quote it so identifier canonicalization leaves it untouched;
+        // a bare or quoted single-part name needs no such guard.
+        return Ok(Some(Ident::with_quote(
+            '"',
+            format!("{}.{}.{}", first.value, schema.value, name.value),
+        )));
+    }
+    Ok(Some(first))
 }
 
 /// Parse one `CREATE TASK GRAPH` property operand. The grammar admits a single
