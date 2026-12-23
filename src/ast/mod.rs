@@ -7548,6 +7548,8 @@ pub enum Statement {
     ///     | TASK_AUTO_RETRY_ATTEMPTS = <count>
     ///     | SUSPEND_TASK_AFTER_NUM_FAILURES = <count>
     ///     | CONFIG = '<configuration>'
+    ///     | ERROR_INTEGRATION = <name>
+    ///     | SUCCESS_INTEGRATION = <name>
     ///     | COMMENT = '<string>' ] [ WHEN <expr> ]
     /// ```
     CreateTaskGraph {
@@ -7570,6 +7572,10 @@ pub enum Statement {
         suspend_task_after_num_failures: Option<TaskGraphPropertyValue>,
         /// Optional graph comment; `None` when omitted or `COMMENT = NULL`.
         comment: Option<String>,
+        /// Staged `ERROR_INTEGRATION = <name>`; `None` when omitted or `NULL`.
+        error_integration: Option<Ident>,
+        /// Staged `SUCCESS_INTEGRATION = <name>`; `None` when omitted or `NULL`.
+        success_integration: Option<Ident>,
         /// Optional graph schedule string; `None` when omitted or `SCHEDULE = NULL`.
         schedule: Option<String>,
         /// Optional graph configuration string; `None` when omitted or
@@ -12189,6 +12195,8 @@ impl fmt::Display for Statement {
                 task_auto_retry_attempts,
                 suspend_task_after_num_failures,
                 comment,
+                error_integration,
+                success_integration,
                 schedule,
                 config,
                 when_condition,
@@ -12230,6 +12238,12 @@ impl fmt::Display for Statement {
                 }
                 if let Some(comment) = comment {
                     write!(f, " COMMENT = {}", Value::SingleQuotedString(comment.clone()))?;
+                }
+                if let Some(integration) = error_integration {
+                    write!(f, " ERROR_INTEGRATION = {integration}")?;
+                }
+                if let Some(integration) = success_integration {
+                    write!(f, " SUCCESS_INTEGRATION = {integration}")?;
                 }
                 if let Some(condition) = when_condition {
                     write!(f, " WHEN {condition}")?;
