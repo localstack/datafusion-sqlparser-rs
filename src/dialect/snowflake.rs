@@ -54,7 +54,8 @@ use crate::ast::{
     OperateFunctionArg, ProcedureExecuteAs, Query, RefreshModeKind, RenameTableNameKind,
     RowAccessPolicy, SemanticViewClause, SemanticViewColumnAccess, SemanticViewCortexSearch,
     SemanticViewDistinctRange, SemanticViewExecuteAs, SemanticViewExpr,
-    SemanticViewImmutableWhere, SemanticViewNonAdditiveDimension,
+    SemanticViewImmutableWhere, SemanticViewImport, SemanticViewImportAiAction,
+    SemanticViewImportSelector, SemanticViewNonAdditiveDimension,
     SemanticViewRelationship, SemanticViewTable, SemanticViewTableSource, SetExpr, ShowKeysKind, ShowObjects,
     ShowPolicyEntity, ShowSemanticElementKind, ShowSemanticLimitSyntax,
     ShowStatementFilter, ShowStatementFilterPosition, ShowStatementOptions,
@@ -8725,6 +8726,99 @@ where
     Ok(items)
 }
 
+/// Parse one `importDef` in the `IMPORTS ( ... )` clause:
+/// `<name> [METRICS (...)] [FACTS (...)] [DIMENSIONS (...)]
+///  [AI_SQL_GENERATION {INCLUDE|IGNORE}] [AI_QUESTION_CATEGORIZATION ...]
+///  [AI_VERIFIED_QUERIES ...]`.
+fn parse_semantic_view_import(parser: &mut Parser) -> Result<SemanticViewImport, ParserError> {
+    let name = parser.parse_object_name(false)?;
+    let mut metrics = None;
+    let mut facts = None;
+    let mut dimensions = None;
+    let mut ai_sql_generation = None;
+    let mut ai_question_categorization = None;
+    let mut ai_verified_queries = None;
+    loop {
+        if metrics.is_none() && parser.parse_keyword(Keyword::METRICS) {
+            metrics = Some(parse_semantic_view_paren_list(
+                parser,
+                parse_semantic_view_import_selector,
+            )?);
+        } else if facts.is_none() && parser.parse_keyword(Keyword::FACTS) {
+            facts = Some(parse_semantic_view_paren_list(
+                parser,
+                parse_semantic_view_import_selector,
+            )?);
+        } else if dimensions.is_none() && parser.parse_keyword(Keyword::DIMENSIONS) {
+            dimensions = Some(parse_semantic_view_paren_list(
+                parser,
+                parse_semantic_view_import_selector,
+            )?);
+        } else if ai_sql_generation.is_none()
+            && consume_semantic_word(parser, "AI_SQL_GENERATION")
+        {
+            ai_sql_generation = Some(parse_semantic_view_import_ai_action(parser)?);
+        } else if ai_question_categorization.is_none()
+            && consume_semantic_word(parser, "AI_QUESTION_CATEGORIZATION")
+        {
+            ai_question_categorization = Some(parse_semantic_view_import_ai_action(parser)?);
+        } else if ai_verified_queries.is_none()
+            && consume_semantic_word(parser, "AI_VERIFIED_QUERIES")
+        {
+            ai_verified_queries = Some(parse_semantic_view_import_ai_action(parser)?);
+        } else {
+            break;
+        }
+    }
+    Ok(SemanticViewImport {
+        name,
+        metrics,
+        facts,
+        dimensions,
+        ai_sql_generation,
+        ai_question_categorization,
+        ai_verified_queries,
+    })
+}
+
+/// Parse one `calculation_selector`: `*`, `<table_alias>.*`, or
+/// `[<table_alias>.]<name>`.
+fn parse_semantic_view_import_selector(
+    parser: &mut Parser,
+) -> Result<SemanticViewImportSelector, ParserError> {
+    if parser.consume_token(&Token::Mul) {
+        return Ok(SemanticViewImportSelector::All);
+    }
+    let first = parser.parse_identifier()?;
+    if parser.consume_token(&Token::Period) {
+        if parser.consume_token(&Token::Mul) {
+            return Ok(SemanticViewImportSelector::TableAll(first));
+        }
+        let name = parser.parse_identifier()?;
+        return Ok(SemanticViewImportSelector::Name {
+            table_alias: Some(first),
+            name,
+        });
+    }
+    Ok(SemanticViewImportSelector::Name {
+        table_alias: None,
+        name: first,
+    })
+}
+
+/// Parse `{ INCLUDE | IGNORE }` following an `AI_*` import clause.
+fn parse_semantic_view_import_ai_action(
+    parser: &mut Parser,
+) -> Result<SemanticViewImportAiAction, ParserError> {
+    if consume_semantic_word(parser, "INCLUDE") {
+        Ok(SemanticViewImportAiAction::Include)
+    } else if consume_semantic_word(parser, "IGNORE") {
+        Ok(SemanticViewImportAiAction::Ignore)
+    } else {
+        parser.expected_ref("INCLUDE or IGNORE", parser.peek_token_ref())
+    }
+}
+
 /// Parse `[=] ( 'synonym' [ , ... ] )` following `WITH SYNONYMS`.
 fn parse_semantic_view_synonyms(parser: &mut Parser) -> Result<Vec<String>, ParserError> {
     let _ = parser.consume_token(&Token::Eq);
@@ -8934,11 +9028,7 @@ fn parse_semantic_view_expr(
         // Snowflake's grammar admits an LOD clause on a view-level (unqualified)
         // element of any kind, and on any metric; an entity-level fact or
         // dimension rejects it as a syntax error at `FIXED`.
-        let previous_lod = parser.semantic_view_lod;
-        parser.semantic_view_lod = metric || name.0.len() == 1;
-        let expr = parser.parse_expr();
-        parser.semantic_view_lod = previous_lod;
-        Some(expr?)
+        Some(parser.parse_semantic_view_element_expr(metric || name.0.len() == 1)?)
     } else {
         None
     };
@@ -9017,7 +9107,11 @@ fn parse_create_semantic_view(
     let mut ai_verified_queries = None;
     let mut copy_grants = false;
     loop {
-        if parser.parse_keyword(Keyword::TABLES) {
+        if consume_semantic_word(parser, "IMPORTS") {
+            clauses.push(SemanticViewClause::Imports(
+                parse_semantic_view_paren_list(parser, parse_semantic_view_import)?,
+            ));
+        } else if parser.parse_keyword(Keyword::TABLES) {
             clauses.push(SemanticViewClause::Tables(parse_semantic_view_paren_list(
                 parser,
                 parse_semantic_view_table,
