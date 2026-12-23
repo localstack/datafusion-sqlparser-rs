@@ -7582,6 +7582,10 @@ pub enum Statement {
         /// Optional graph configuration string; `None` when omitted or
         /// `CONFIG = NULL`. Its JSON content is validated later.
         config: Option<String>,
+        /// Staged `TASK_DEFAULTS ( <key> = <value>, ... )` entries, in written
+        /// order; empty when the clause is omitted. `TASK_DEFAULTS` is the last
+        /// clause before `WHEN`.
+        task_defaults: Vec<TaskGraphDefault>,
         /// Optional graph-level `WHEN` condition; `None` when omitted.
         when_condition: Option<Expr>,
     },
@@ -12200,6 +12204,7 @@ impl fmt::Display for Statement {
                 success_integration,
                 schedule,
                 config,
+                task_defaults,
                 when_condition,
             } => {
                 write!(
@@ -12245,6 +12250,11 @@ impl fmt::Display for Statement {
                 }
                 if let Some(integration) = success_integration {
                     write!(f, " SUCCESS_INTEGRATION = {integration}")?;
+                }
+                if !task_defaults.is_empty() {
+                    write!(f, " TASK_DEFAULTS (")?;
+                    display_comma_separated(task_defaults).fmt(f)?;
+                    write!(f, ")")?;
                 }
                 if let Some(condition) = when_condition {
                     write!(f, " WHEN {condition}")?;

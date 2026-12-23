@@ -1226,6 +1226,8 @@ impl SnowflakeDialect {
                     let mut schedule_seen = false;
                     let mut config = None;
                     let mut config_seen = false;
+                    let mut task_defaults = Vec::new();
+                    let mut task_defaults_seen = false;
                     let mut when_condition = None;
                     // Clause keywords are recognized one at a time so ROOTS,
                     // COMMENT, SCHEDULE, CONFIG, WHEN and the staged policy
@@ -1324,6 +1326,24 @@ impl SnowflakeDialect {
                             config_seen = true;
                             parser.expect_token(&Token::Eq)?;
                             config = parse_task_graph_config(parser)?;
+                        } else if parser.peek_keyword(Keyword::TASK_DEFAULTS) {
+                            if task_defaults_seen {
+                                break;
+                            }
+                            task_defaults_seen = true;
+                            parser.next_token();
+                            task_defaults = parse_task_graph_defaults(parser)?;
+                            // `TASK_DEFAULTS` is the last clause before `WHEN`:
+                            // a later clause is left for the end-of-statement
+                            // check to reject.
+                            if !parser.peek_keyword(Keyword::WHEN)
+                                && !matches!(
+                                    parser.peek_token_ref().token,
+                                    Token::EOF | Token::SemiColon
+                                )
+                            {
+                                break;
+                            }
                         } else if parser.peek_keyword(Keyword::WHEN) {
                             // `WHEN` is the final clause; its expression runs to
                             // the end of the statement.
@@ -1351,6 +1371,7 @@ impl SnowflakeDialect {
                         success_integration,
                         schedule,
                         config,
+                        task_defaults,
                         when_condition,
                     })
                 }) {
