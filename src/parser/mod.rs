@@ -14566,8 +14566,19 @@ impl<'a> Parser<'a> {
                     };
 
                     if self.dialect.supports_comma_separated_add_column_list() {
+                        // The guard parsed above binds to the first entry; every
+                        // entry after a comma may carry its own.
                         let mut column_defs = vec![self.parse_column_def()?];
+                        let mut column_if_not_exists = vec![if_not_exists];
                         while self.consume_token(&Token::Comma) {
+                            column_if_not_exists.push(
+                                self.dialect.supports_add_column_if_not_exists()
+                                    && self.parse_keywords(&[
+                                        Keyword::IF,
+                                        Keyword::NOT,
+                                        Keyword::EXISTS,
+                                    ]),
+                            );
                             column_defs.push(self.parse_column_def()?);
                         }
                         if column_defs.len() == 1 {
@@ -14582,7 +14593,7 @@ impl<'a> Parser<'a> {
                         } else {
                             AlterTableOperation::AddColumns {
                                 column_keyword,
-                                if_not_exists,
+                                column_if_not_exists,
                                 column_defs,
                             }
                         }

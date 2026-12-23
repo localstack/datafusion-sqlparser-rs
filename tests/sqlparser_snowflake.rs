@@ -2368,11 +2368,11 @@ fn test_alter_table_add_multiple_columns() {
     match alter_table_op(snowflake().verified_stmt(sql)) {
         AlterTableOperation::AddColumns {
             column_keyword,
-            if_not_exists,
+            column_if_not_exists,
             column_defs,
         } => {
             assert!(column_keyword);
-            assert!(!if_not_exists);
+            assert_eq!(column_if_not_exists, [false, false]);
             assert_eq!(column_defs.len(), 2);
             assert_eq!(column_defs[0].name.to_string(), "a");
             assert_eq!(column_defs[1].name.to_string(), "b");
@@ -2384,12 +2384,38 @@ fn test_alter_table_add_multiple_columns() {
     match alter_table_op(snowflake().verified_stmt(sql)) {
         AlterTableOperation::AddColumns {
             column_keyword,
-            if_not_exists,
+            column_if_not_exists,
             column_defs,
         } => {
             assert!(column_keyword);
-            assert!(if_not_exists);
+            assert_eq!(column_if_not_exists, [true, false]);
             assert_eq!(column_defs.len(), 2);
+        }
+        _ => unreachable!(),
+    }
+
+    // The guard binds to the entry it precedes, including after a comma.
+    let sql = "ALTER TABLE tab ADD COLUMN IF NOT EXISTS a INT, IF NOT EXISTS b TEXT";
+    match alter_table_op(snowflake().verified_stmt(sql)) {
+        AlterTableOperation::AddColumns {
+            column_keyword,
+            column_if_not_exists,
+            column_defs,
+        } => {
+            assert!(column_keyword);
+            assert_eq!(column_if_not_exists, [true, true]);
+            assert_eq!(column_defs.len(), 2);
+        }
+        _ => unreachable!(),
+    }
+
+    let sql = "ALTER TABLE tab ADD COLUMN a INT, IF NOT EXISTS b TEXT";
+    match alter_table_op(snowflake().verified_stmt(sql)) {
+        AlterTableOperation::AddColumns {
+            column_if_not_exists,
+            ..
+        } => {
+            assert_eq!(column_if_not_exists, [false, true]);
         }
         _ => unreachable!(),
     }
