@@ -36,7 +36,8 @@ use crate::ast::{
     AlterSessionPolicyOperation, AlterSnowflakeSecretOperation, AlterStageOperation,
     AlterStreamlitOperation, AlterTable, AlterTableOperation, AlterTableType, AlterTagOperation,
     AlterTaskGraphContactAssignment, AlterTaskGraphOperation, AlterTaskGraphProperty,
-    AlterTaskGraphPropertyName, AlterTaskGraphPropertyValue, AlterTokenizationPolicyOperation,
+    AlterTaskGraphPropertyName, AlterTaskGraphPropertyValue, AlterTaskGraphTagAssignment,
+    AlterTokenizationPolicyOperation,
     TaskGraphDefault, TaskGraphDefaultKey, TaskGraphDefaultValue,
     BackupPolicyPhase, BackupSetTargetKind, CatalogRestAuthentication, CatalogRestBlock,
     CatalogRestConfig,
@@ -278,6 +279,10 @@ impl SnowflakeDialect {
                     )
                 } else if parser.parse_keyword(Keyword::TASK_DEFAULTS) {
                     AlterTaskGraphOperation::SetTaskDefaults(parse_task_graph_defaults(parser)?)
+                } else if parser.parse_keyword(Keyword::TAG) {
+                    AlterTaskGraphOperation::SetTags(parse_alter_task_graph_tag_assignments(
+                        parser,
+                    )?)
                 } else {
                     AlterTaskGraphOperation::Set(parse_alter_task_graph_properties(parser)?)
                 }
@@ -290,6 +295,8 @@ impl SnowflakeDialect {
                     AlterTaskGraphOperation::UnsetTaskDefaults(parse_task_graph_default_keys(
                         parser,
                     )?)
+                } else if parser.parse_keyword(Keyword::TAG) {
+                    AlterTaskGraphOperation::UnsetTags(parse_alter_task_graph_tag_names(parser)?)
                 } else {
                     AlterTaskGraphOperation::Unset(parse_alter_task_graph_property_names(parser)?)
                 }
@@ -3078,6 +3085,31 @@ fn parse_alter_task_graph_properties(
         properties.push(AlterTaskGraphProperty { name, value });
         if !parser.consume_token(&Token::Comma) {
             return Ok(properties);
+        }
+    }
+}
+
+fn parse_alter_task_graph_tag_assignments(
+    parser: &mut Parser,
+) -> Result<Vec<AlterTaskGraphTagAssignment>, ParserError> {
+    let mut assignments = Vec::new();
+    loop {
+        let tag = parser.parse_object_name(false)?;
+        parser.expect_token(&Token::Eq)?;
+        let value = parse_alter_task_graph_property_value(parser)?;
+        assignments.push(AlterTaskGraphTagAssignment { tag, value });
+        if !parser.consume_token(&Token::Comma) {
+            return Ok(assignments);
+        }
+    }
+}
+
+fn parse_alter_task_graph_tag_names(parser: &mut Parser) -> Result<Vec<ObjectName>, ParserError> {
+    let mut tags = Vec::new();
+    loop {
+        tags.push(parser.parse_object_name(false)?);
+        if !parser.consume_token(&Token::Comma) {
+            return Ok(tags);
         }
     }
 }

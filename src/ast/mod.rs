@@ -19677,6 +19677,10 @@ pub enum AlterTaskGraphOperation {
     Set(Vec<AlterTaskGraphProperty>),
     /// `UNSET <property> [, ...]`
     Unset(Vec<AlterTaskGraphPropertyName>),
+    /// `SET TAG <tag> = <value> [, ...]`
+    SetTags(Vec<AlterTaskGraphTagAssignment>),
+    /// `UNSET TAG <tag> [, ...]`
+    UnsetTags(Vec<ObjectName>),
     /// `SET CONTACT <purpose> = <contact> [, ...]`
     SetContact(Vec<AlterTaskGraphContactAssignment>),
     /// `UNSET CONTACT <purpose> [, ...]`
@@ -19703,6 +19707,16 @@ impl fmt::Display for AlterTaskGraphOperation {
                 f,
                 "UNSET {}",
                 display_comma_separated(properties.as_slice())
+            ),
+            AlterTaskGraphOperation::SetTags(assignments) => write!(
+                f,
+                "SET TAG {}",
+                display_comma_separated(assignments.as_slice())
+            ),
+            AlterTaskGraphOperation::UnsetTags(tags) => write!(
+                f,
+                "UNSET TAG {}",
+                display_comma_separated(tags.as_slice())
             ),
             AlterTaskGraphOperation::SetContact(assignments) => write!(
                 f,
@@ -19893,6 +19907,23 @@ pub struct AlterTaskGraphProperty {
 impl fmt::Display for AlterTaskGraphProperty {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{} = {}", self.name, self.value)
+    }
+}
+
+/// One `tag = value` entry of `ALTER TASK GRAPH … SET TAG`.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct AlterTaskGraphTagAssignment {
+    /// The tag name, possibly qualified.
+    pub tag: ObjectName,
+    /// The assigned tag value.
+    pub value: AlterTaskGraphPropertyValue,
+}
+
+impl fmt::Display for AlterTaskGraphTagAssignment {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{} = {}", self.tag, self.value)
     }
 }
 
