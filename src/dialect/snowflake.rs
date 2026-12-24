@@ -35,8 +35,8 @@ use crate::ast::{
     AlterProcedure, AlterProcedureOperation, AlterRoleOperation, AlterSemanticViewOperation,
     AlterSessionPolicyOperation, AlterSnowflakeSecretOperation, AlterStageOperation,
     AlterStreamlitOperation, AlterTable, AlterTableOperation, AlterTableType, AlterTagOperation,
-    AlterTaskGraphOperation, AlterTaskGraphProperty, AlterTaskGraphPropertyName,
-    AlterTaskGraphPropertyValue, AlterTokenizationPolicyOperation,
+    AlterTaskGraphContactAssignment, AlterTaskGraphOperation, AlterTaskGraphProperty,
+    AlterTaskGraphPropertyName, AlterTaskGraphPropertyValue, AlterTokenizationPolicyOperation,
     TaskGraphDefault, TaskGraphDefaultKey, TaskGraphDefaultValue,
     BackupPolicyPhase, BackupSetTargetKind, CatalogRestAuthentication, CatalogRestBlock,
     CatalogRestConfig,
@@ -272,13 +272,21 @@ impl SnowflakeDialect {
             let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
             let name = parser.parse_object_name(false)?;
             let operation = if parser.parse_keyword(Keyword::SET) {
-                if parser.parse_keyword(Keyword::TASK_DEFAULTS) {
+                if parser.parse_keyword(Keyword::CONTACT) {
+                    AlterTaskGraphOperation::SetContact(
+                        parse_alter_task_graph_contact_assignments(parser)?,
+                    )
+                } else if parser.parse_keyword(Keyword::TASK_DEFAULTS) {
                     AlterTaskGraphOperation::SetTaskDefaults(parse_task_graph_defaults(parser)?)
                 } else {
                     AlterTaskGraphOperation::Set(parse_alter_task_graph_properties(parser)?)
                 }
             } else if parser.parse_keyword(Keyword::UNSET) {
-                if parser.parse_keyword(Keyword::TASK_DEFAULTS) {
+                if parser.parse_keyword(Keyword::CONTACT) {
+                    AlterTaskGraphOperation::UnsetContact(parse_alter_task_graph_contact_names(
+                        parser,
+                    )?)
+                } else if parser.parse_keyword(Keyword::TASK_DEFAULTS) {
                     AlterTaskGraphOperation::UnsetTaskDefaults(parse_task_graph_default_keys(
                         parser,
                     )?)
@@ -3096,6 +3104,85 @@ fn parse_alter_task_graph_property_name(
     };
     parser.next_token();
     Ok(AlterTaskGraphPropertyName { raw, value })
+}
+
+/// Parse the `SET CONTACT <purpose> = <contact> [, ...]` list of
+/// `ALTER TASK GRAPH`. The purpose keeps its written spelling for Cloud's
+/// invalid-purpose echo.
+fn parse_alter_task_graph_contact_assignments(
+    parser: &mut Parser,
+) -> Result<Vec<AlterTaskGraphContactAssignment>, ParserError> {
+    let mut assignments = Vec::new();
+    loop {
+        let purpose = parse_alter_task_graph_contact_purpose(parser)?;
+        parser.expect_token(&Token::Eq)?;
+        let contact = parse_alter_task_graph_contact_object_name(parser)?;
+        assignments.push(AlterTaskGraphContactAssignment { purpose, contact });
+        if !parser.consume_token(&Token::Comma) {
+            return Ok(assignments);
+        }
+    }
+}
+
+/// Parse the contact operand of a `SET CONTACT` assignment. An unquoted
+/// `NULL` is the SQL null literal, not a name: Cloud does not match the graph
+/// form and falls back to classic `ALTER TASK`, so leave the statement to that
+/// path (and its positioned diagnostic). A quoted `"NULL"` is a legal contact
+/// name.
+fn parse_alter_task_graph_contact_object_name(
+    parser: &mut Parser,
+) -> Result<ObjectName, ParserError> {
+    let name = parser.parse_object_name(false)?;
+    let has_unquoted_null = name.0.iter().any(|part| match part {
+        ObjectNamePart::Identifier(ident) => {
+            ident.quote_style.is_none() && ident.value.eq_ignore_ascii_case("NULL")
+        }
+        ObjectNamePart::Function(_) => false,
+    });
+    if has_unquoted_null {
+        return parser.expected("contact name", parser.peek_token());
+    }
+    Ok(name)
+}
+
+/// Parse the contact list of `ALTER TASK GRAPH ... SET|UNSET CONTACT` from the
+/// current parser position, for callers that only need to know whether the
+/// list is well formed.
+pub fn parse_alter_task_graph_contact_list(
+    parser: &mut Parser,
+    is_set: bool,
+) -> Result<(), ParserError> {
+    if is_set {
+        parse_alter_task_graph_contact_assignments(parser).map(|_| ())
+    } else {
+        parse_alter_task_graph_contact_names(parser).map(|_| ())
+    }
+}
+
+/// Parse the `UNSET CONTACT <purpose> [, ...]` list of `ALTER TASK GRAPH`.
+fn parse_alter_task_graph_contact_names(
+    parser: &mut Parser,
+) -> Result<Vec<String>, ParserError> {
+    let mut purposes = Vec::new();
+    loop {
+        purposes.push(parse_alter_task_graph_contact_purpose(parser)?);
+        if !parser.consume_token(&Token::Comma) {
+            return Ok(purposes);
+        }
+    }
+}
+
+fn parse_alter_task_graph_contact_purpose(
+    parser: &mut Parser,
+) -> Result<String, ParserError> {
+    match &parser.peek_token_ref().token {
+        Token::Word(word) => {
+            let purpose = word.value.clone();
+            parser.next_token();
+            Ok(purpose)
+        }
+        _ => parser.expected("contact purpose", parser.peek_token()),
+    }
 }
 
 /// A scalar `ALTER TASK GRAPH` property value: `NULL`, a boolean, a quoted
