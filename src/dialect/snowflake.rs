@@ -167,6 +167,19 @@ impl SnowflakeDialect {
     pub fn is_reserved_keyword(keyword: Keyword) -> bool {
         RESERVED_KEYWORDS_FOR_TABLE_FACTOR.contains(&keyword)
     }
+
+    /// Parse the optional `[WITH] TAG (...)` clause directly after a task graph name.
+    pub fn parse_task_graph_tags(parser: &mut Parser) -> Result<Vec<Tag>, ParserError> {
+        if !parser.parse_keywords(&[Keyword::WITH, Keyword::TAG])
+            && !parser.parse_keyword(Keyword::TAG)
+        {
+            return Ok(Vec::new());
+        }
+        parser.expect_token(&Token::LParen)?;
+        let tags = parser.parse_comma_separated(Parser::parse_tag)?;
+        parser.expect_token(&Token::RParen)?;
+        Ok(tags)
+    }
 }
 
 impl SnowflakeDialect {
@@ -1210,6 +1223,7 @@ impl SnowflakeDialect {
                     let if_not_exists =
                         parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
                     let name = parser.parse_object_name(false)?;
+                    let with_tags = Self::parse_task_graph_tags(parser)?;
                     let mut roots = None;
                     let mut finalizer = None;
                     let mut finalizer_seen = false;
@@ -1361,6 +1375,7 @@ impl SnowflakeDialect {
                         or_replace,
                         if_not_exists,
                         name,
+                        with_tags,
                         roots: roots.unwrap_or_default(),
                         finalizer,
                         overlap_policy,
