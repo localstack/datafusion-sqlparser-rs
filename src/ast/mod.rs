@@ -7560,6 +7560,8 @@ pub enum Statement {
         if_not_exists: bool,
         /// Task graph name.
         name: ObjectName,
+        /// Inline `[WITH] TAG ( … )` assignments, in source order.
+        with_tags: Vec<Tag>,
         /// Root task names attached to the graph.
         roots: Vec<ObjectName>,
         /// Optional graph finalizer task; `None` when omitted or explicitly `NULL`.
@@ -12194,6 +12196,7 @@ impl fmt::Display for Statement {
                 or_replace,
                 if_not_exists,
                 name,
+                with_tags,
                 roots,
                 finalizer,
                 overlap_policy,
@@ -12213,6 +12216,9 @@ impl fmt::Display for Statement {
                     if *or_replace { "OR REPLACE " } else { "" },
                     if *if_not_exists { "IF NOT EXISTS " } else { "" },
                 )?;
+                if !with_tags.is_empty() {
+                    write!(f, " WITH TAG ({})", display_comma_separated(with_tags))?;
+                }
                 if let Some(schedule) = schedule {
                     write!(
                         f,
