@@ -19677,6 +19677,10 @@ pub enum AlterTaskGraphOperation {
     Set(Vec<AlterTaskGraphProperty>),
     /// `UNSET <property> [, ...]`
     Unset(Vec<AlterTaskGraphPropertyName>),
+    /// `SET CONTACT <purpose> = <contact> [, ...]`
+    SetContact(Vec<AlterTaskGraphContactAssignment>),
+    /// `UNSET CONTACT <purpose> [, ...]`
+    UnsetContact(Vec<String>),
     /// `SET TASK_DEFAULTS (key = value, ...)`; merged into the staged defaults.
     SetTaskDefaults(Vec<TaskGraphDefault>),
     /// `UNSET TASK_DEFAULTS (key, ...)`; only the named entries are removed.
@@ -19700,6 +19704,16 @@ impl fmt::Display for AlterTaskGraphOperation {
                 "UNSET {}",
                 display_comma_separated(properties.as_slice())
             ),
+            AlterTaskGraphOperation::SetContact(assignments) => write!(
+                f,
+                "SET CONTACT {}",
+                display_comma_separated(assignments.as_slice())
+            ),
+            AlterTaskGraphOperation::UnsetContact(purposes) => write!(
+                f,
+                "UNSET CONTACT {}",
+                display_comma_separated(purposes.as_slice())
+            ),
             AlterTaskGraphOperation::SetTaskDefaults(defaults) => {
                 write!(f, "SET TASK_DEFAULTS (")?;
                 display_comma_separated(defaults).fmt(f)?;
@@ -19715,6 +19729,25 @@ impl fmt::Display for AlterTaskGraphOperation {
             }
             AlterTaskGraphOperation::RemoveWhen => write!(f, "REMOVE WHEN"),
         }
+    }
+}
+
+/// One `purpose = contact` entry of `ALTER TASK GRAPH … SET CONTACT`.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct AlterTaskGraphContactAssignment {
+    /// The purpose spelled as written, without quotes. Cloud echoes this
+    /// spelling in an invalid-purpose rejection, so it is kept as a string
+    /// that identifier canonicalization does not fold.
+    pub purpose: String,
+    /// The contact name, resolved against the session database and schema.
+    pub contact: ObjectName,
+}
+
+impl fmt::Display for AlterTaskGraphContactAssignment {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{} = {}", self.purpose, self.contact)
     }
 }
 
