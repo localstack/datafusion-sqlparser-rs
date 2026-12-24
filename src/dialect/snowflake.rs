@@ -169,6 +169,14 @@ impl SnowflakeDialect {
         RESERVED_KEYWORDS_FOR_TABLE_FACTOR.contains(&keyword)
     }
 
+    /// Consume a bare `NULL` value for a nullable `ALTER APPLICATION SET SPECIFICATION` property.
+    pub fn parse_application_specification_property_null(parser: &mut Parser, key: &str) -> bool {
+        matches!(
+            key,
+            "VALUE" | "OAUTH_ALLOWED_SCOPES" | "OAUTH_AUTHORIZATION_ENDPOINT"
+        ) && parser.parse_keyword(Keyword::NULL)
+    }
+
     /// Parse the optional `[WITH] TAG (...)` clause directly after a task graph name.
     pub fn parse_task_graph_tags(parser: &mut Parser) -> Result<Vec<Tag>, ParserError> {
         if !parser.parse_keywords(&[Keyword::WITH, Keyword::TAG])
