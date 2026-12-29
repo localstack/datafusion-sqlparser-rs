@@ -5188,21 +5188,18 @@ impl<'a> Parser<'a> {
                     let regexp = self.parse_keyword(Keyword::REGEXP);
                     let rlike = self.parse_keyword(Keyword::RLIKE);
                     if regexp || rlike {
-                        return Ok(Expr::RLike {
+                        Ok(Expr::RLike {
                             negated,
                             expr: Box::new(expr),
                             pattern: Box::new(
                                 self.parse_subexpr(self.dialect.prec_value(Precedence::Like))?,
                             ),
                             regexp,
-                        });
-                    }
-                    let null = if !self.in_column_definition_state() {
-                        self.parse_keyword(Keyword::NULL)
-                    } else {
-                        false
-                    };
-                    if negated && null {
+                        })
+                    } else if negated
+                        && !self.in_column_definition_state()
+                        && self.parse_keyword(Keyword::NULL)
+                    {
                         Ok(Expr::IsNotNull {
                             expr: Box::new(expr),
                             syntax: IsNotNullSyntax::NotNull,
@@ -21953,6 +21950,9 @@ impl<'a> Parser<'a> {
 
     /// Returns true if the next token ends a `SELECT` target list before it begins.
     fn peek_empty_projection(&self) -> bool {
+        if !self.dialect.supports_empty_projections_without_from() {
+            return self.peek_keyword(Keyword::FROM);
+        }
         match &self.peek_token_ref().token {
             Token::EOF | Token::SemiColon | Token::RParen => true,
             Token::Word(w) => matches!(
