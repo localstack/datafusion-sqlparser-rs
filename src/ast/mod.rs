@@ -19697,6 +19697,8 @@ pub enum AlterTaskGraphOperation {
     ModifyWhen(Expr),
     /// `REMOVE WHEN`; clears the graph's staged condition.
     RemoveWhen,
+    /// `COMMIT`; publishes the staged graph as a new immutable version.
+    Commit,
 }
 
 impl fmt::Display for AlterTaskGraphOperation {
@@ -19746,6 +19748,7 @@ impl fmt::Display for AlterTaskGraphOperation {
                 write!(f, "MODIFY WHEN {condition}")
             }
             AlterTaskGraphOperation::RemoveWhen => write!(f, "REMOVE WHEN"),
+            AlterTaskGraphOperation::Commit => write!(f, "COMMIT"),
         }
     }
 }
