@@ -25992,6 +25992,7 @@ impl<'a> Parser<'a> {
             "GRANT MANAGEMENT",
             "FULL MANAGEMENT",
             "MANAGE VISIBILITY",
+            "READ UNREDACTED AI OBSERVABILITY EVENTS TABLE",
             "READ UNREDACTED ERROR TABLE",
             "SELECT ERROR TABLE",
             "USE AI FUNCTIONS",
