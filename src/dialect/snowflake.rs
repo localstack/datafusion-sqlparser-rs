@@ -318,9 +318,11 @@ impl SnowflakeDialect {
                     return parser.expected("WHEN after ALTER TASK GRAPH REMOVE", parser.peek_token());
                 }
                 AlterTaskGraphOperation::RemoveWhen
+            } else if parser.parse_keyword(Keyword::COMMIT) {
+                AlterTaskGraphOperation::Commit
             } else {
                 return parser.expected(
-                    "SET, UNSET, MODIFY, or REMOVE after ALTER TASK GRAPH",
+                    "SET, UNSET, MODIFY, REMOVE, or COMMIT after ALTER TASK GRAPH",
                     parser.peek_token(),
                 );
             };
