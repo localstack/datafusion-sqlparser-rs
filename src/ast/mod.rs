@@ -7556,6 +7556,8 @@ pub enum Statement {
     CreateTaskGraph {
         /// Replace an existing graph with a new identity.
         or_replace: bool,
+        /// Reconcile an existing graph in place, preserving its identity.
+        or_alter: bool,
         /// Succeed without changing an existing graph.
         if_not_exists: bool,
         /// Task graph name.
@@ -12194,6 +12196,7 @@ impl fmt::Display for Statement {
             ),
             Statement::CreateTaskGraph {
                 or_replace,
+                or_alter,
                 if_not_exists,
                 name,
                 with_tags,
@@ -12212,8 +12215,9 @@ impl fmt::Display for Statement {
             } => {
                 write!(
                     f,
-                    "CREATE {}TASK GRAPH {}{name}",
+                    "CREATE {}{}TASK GRAPH {}{name}",
                     if *or_replace { "OR REPLACE " } else { "" },
+                    if *or_alter { "OR ALTER " } else { "" },
                     if *if_not_exists { "IF NOT EXISTS " } else { "" },
                 )?;
                 if !with_tags.is_empty() {

@@ -1236,17 +1236,24 @@ impl SnowflakeDialect {
             let or_alter = parser.parse_keywords(&[Keyword::OR, Keyword::ALTER]);
 
             // Only the complete graph form can take precedence over a classic
-            // task whose name starts with GRAPH. `OR ALTER` belongs to the
-            // classic task grammar, so it never reaches this branch.
-            if !or_alter {
-                match parser.maybe_parse(|parser| {
-                    if !parser.parse_keywords(&[Keyword::TASK, Keyword::GRAPH]) {
-                        return parser.expected_ref("TASK GRAPH", parser.peek_token_ref());
-                    }
-                    let if_not_exists =
-                        parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
-                    let name = parser.parse_object_name(false)?;
-                    let with_tags = Self::parse_task_graph_tags(parser)?;
+            // task whose name starts with GRAPH. Both `OR REPLACE` and
+            // `OR ALTER` graph forms are tried here; a failed parse falls back
+            // to the classic task grammar.
+            match parser.maybe_parse(|parser| {
+                if !parser.parse_keywords(&[Keyword::TASK, Keyword::GRAPH]) {
+                    return parser.expected_ref("TASK GRAPH", parser.peek_token_ref());
+                }
+                // The `OR ALTER` variant has no `IF NOT EXISTS` or TAG/CONTACT
+                // clauses. Leaving them unconsumed makes the parse fail and
+                // fall back to the classic task grammar, which rejects them.
+                let if_not_exists =
+                    !or_alter && parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
+                let name = parser.parse_object_name(false)?;
+                let with_tags = if or_alter {
+                    Vec::new()
+                } else {
+                    Self::parse_task_graph_tags(parser)?
+                };
                     let mut roots = None;
                     let mut finalizer = None;
                     let mut finalizer_seen = false;
@@ -1396,6 +1403,7 @@ impl SnowflakeDialect {
                     }
                     Ok(Statement::CreateTaskGraph {
                         or_replace,
+                        or_alter,
                         if_not_exists,
                         name,
                         with_tags,
@@ -1417,7 +1425,6 @@ impl SnowflakeDialect {
                     Ok(None) => (),
                     Err(error) => return Some(Err(error)),
                 }
-            }
 
             // CREATE [OR REPLACE] [SECURE] EXTERNAL FUNCTION
             if parser.parse_keywords(&[Keyword::SECURE, Keyword::EXTERNAL, Keyword::FUNCTION]) {
