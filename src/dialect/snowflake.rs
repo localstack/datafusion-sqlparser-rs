@@ -320,9 +320,11 @@ impl SnowflakeDialect {
                 AlterTaskGraphOperation::RemoveWhen
             } else if parser.parse_keyword(Keyword::COMMIT) {
                 AlterTaskGraphOperation::Commit
+            } else if parser.parse_keyword(Keyword::REVERT) {
+                AlterTaskGraphOperation::Revert
             } else {
                 return parser.expected(
-                    "SET, UNSET, MODIFY, REMOVE, or COMMIT after ALTER TASK GRAPH",
+                    "SET, UNSET, MODIFY, REMOVE, COMMIT, or REVERT after ALTER TASK GRAPH",
                     parser.peek_token(),
                 );
             };

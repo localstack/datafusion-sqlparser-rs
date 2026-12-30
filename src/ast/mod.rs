@@ -19699,6 +19699,9 @@ pub enum AlterTaskGraphOperation {
     RemoveWhen,
     /// `COMMIT`; publishes the staged graph as a new immutable version.
     Commit,
+    /// `REVERT`; restores the staged graph and member state to the last
+    /// deployment without publishing a new version.
+    Revert,
 }
 
 impl fmt::Display for AlterTaskGraphOperation {
@@ -19749,6 +19752,7 @@ impl fmt::Display for AlterTaskGraphOperation {
             }
             AlterTaskGraphOperation::RemoveWhen => write!(f, "REMOVE WHEN"),
             AlterTaskGraphOperation::Commit => write!(f, "COMMIT"),
+            AlterTaskGraphOperation::Revert => write!(f, "REVERT"),
         }
     }
 }

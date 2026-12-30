@@ -1095,6 +1095,7 @@ define_keywords!(
     RETURNING,
     RETURNS,
     REVERSE,
+    REVERT,
     REVOKE,
     RIGHT,
     RIGHTARG,
