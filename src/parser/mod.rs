@@ -25210,7 +25210,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_grantees(&mut self) -> Result<Vec<Grantee>, ParserError> {
+    /// Parses the comma-separated grantee list that follows `TO`.
+    pub fn parse_grantees(&mut self) -> Result<Vec<Grantee>, ParserError> {
         let mut values = vec![];
         let mut grantee_type = GranteesType::None;
         loop {
