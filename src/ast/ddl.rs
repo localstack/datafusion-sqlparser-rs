@@ -2484,6 +2484,30 @@ impl fmt::Display for SemanticViewImport {
     }
 }
 
+/// A variable declaration in a `CREATE SEMANTIC VIEW … VARIABLES ( ... )`
+/// clause.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct SemanticViewVariable {
+    /// The declared variable name.
+    pub name: Ident,
+    /// The declared data type.
+    pub data_type: DataType,
+    /// The optional `DEFAULT <expr>` value.
+    pub default_value: Option<Expr>,
+}
+
+impl fmt::Display for SemanticViewVariable {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{} {}", self.name, self.data_type)?;
+        if let Some(default_value) = &self.default_value {
+            write!(f, " DEFAULT {default_value}")?;
+        }
+        Ok(())
+    }
+}
+
 /// One clause of a `CREATE SEMANTIC VIEW`. The clauses are stored in
 /// declaration order so the original ordering survives round-tripping.
 #[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
@@ -2496,6 +2520,8 @@ pub enum SemanticViewClause {
     Tables(Vec<SemanticViewTable>),
     /// `RELATIONSHIPS ( ... )`
     Relationships(Vec<SemanticViewRelationship>),
+    /// `VARIABLES ( ... )`
+    Variables(Vec<SemanticViewVariable>),
     /// `FACTS ( ... )`
     Facts(Vec<SemanticViewExpr>),
     /// `DIMENSIONS ( ... )`
@@ -2515,6 +2541,9 @@ impl fmt::Display for SemanticViewClause {
             }
             SemanticViewClause::Relationships(items) => {
                 write!(f, "RELATIONSHIPS ({})", display_comma_separated(items))
+            }
+            SemanticViewClause::Variables(items) => {
+                write!(f, "VARIABLES ({})", display_comma_separated(items))
             }
             SemanticViewClause::Facts(items) => {
                 write!(f, "FACTS ({})", display_comma_separated(items))
