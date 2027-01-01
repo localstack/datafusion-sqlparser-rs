@@ -19702,6 +19702,10 @@ pub enum AlterTaskGraphOperation {
     /// `REVERT`; restores the staged graph and member state to the last
     /// deployment without publishing a new version.
     Revert,
+    /// `RESUME`; starts the graph's committed schedule/WHEN trigger.
+    Resume,
+    /// `SUSPEND`; stops new runs without touching in-flight work.
+    Suspend,
 }
 
 impl fmt::Display for AlterTaskGraphOperation {
@@ -19753,6 +19757,8 @@ impl fmt::Display for AlterTaskGraphOperation {
             AlterTaskGraphOperation::RemoveWhen => write!(f, "REMOVE WHEN"),
             AlterTaskGraphOperation::Commit => write!(f, "COMMIT"),
             AlterTaskGraphOperation::Revert => write!(f, "REVERT"),
+            AlterTaskGraphOperation::Resume => write!(f, "RESUME"),
+            AlterTaskGraphOperation::Suspend => write!(f, "SUSPEND"),
         }
     }
 }
