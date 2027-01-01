@@ -12705,12 +12705,13 @@ fn parse_create_notification_integration(
 ) -> Result<Statement, ParserError> {
     let if_not_exists = parser.parse_keywords(&[Keyword::IF, Keyword::NOT, Keyword::EXISTS]);
     let name = parser.parse_object_name(false)?;
-    let params = parser.parse_key_value_options(false, &[], false)?;
+    let (params, queues) = parse_notification_options(parser)?;
     Ok(Statement::CreateNotificationIntegration {
         or_replace,
         if_not_exists,
         name,
         params,
+        queues,
     })
 }
 
@@ -12723,11 +12724,15 @@ fn parse_alter_notification_integration(parser: &mut Parser) -> Result<Statement
         options: vec![],
         delimiter: KeyValueOptionsDelimiter::Space,
     };
-    let (set_options, unset_options) =
+    let (set_options, queues, unset_options) =
         match parser.parse_one_of_keywords(&[Keyword::SET, Keyword::UNSET]) {
-            Some(Keyword::SET) => (parser.parse_key_value_options(false, &[], false)?, vec![]),
+            Some(Keyword::SET) => {
+                let (options, queues) = parse_notification_options(parser)?;
+                (options, queues, vec![])
+            }
             Some(Keyword::UNSET) => (
                 empty_options,
+                None,
                 parser.parse_comma_separated(Parser::parse_identifier)?,
             ),
             _ => {
@@ -12741,8 +12746,35 @@ fn parse_alter_notification_integration(parser: &mut Parser) -> Result<Statement
         name,
         if_exists,
         set_options,
+        queues,
         unset_options,
     })
+}
+
+fn parse_notification_options(
+    parser: &mut Parser,
+) -> Result<(KeyValueOptions, Option<Vec<KeyValueOptions>>), ParserError> {
+    let mut options = parser.parse_key_value_options(false, &[Keyword::QUEUES], false)?;
+    let mut queues = None;
+    while matches!(&parser.peek_token_ref().token, Token::Word(word) if word.keyword == Keyword::QUEUES)
+    {
+        if parser.peek_nth_token(1).token == Token::Eq
+            && parser.peek_nth_token(2).token == Token::LParen
+            && parser.peek_nth_token(3).token == Token::LParen
+        {
+            parser.expect_keyword(Keyword::QUEUES)?;
+            parser.expect_token(&Token::Eq)?;
+            queues = Some(parser.parse_notification_queue_list()?);
+        } else {
+            options.options.push(parser.parse_single_key_value_option()?);
+        }
+        let trailing = parser.parse_key_value_options(false, &[Keyword::QUEUES], false)?;
+        if matches!(trailing.delimiter, KeyValueOptionsDelimiter::Comma) {
+            options.delimiter = trailing.delimiter;
+        }
+        options.options.extend(trailing.options);
+    }
+    Ok((options, queues))
 }
 
 /// Parse `DROP NOTIFICATION INTEGRATION [IF EXISTS] <name>`.

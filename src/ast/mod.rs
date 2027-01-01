@@ -8036,6 +8036,9 @@ pub enum Statement {
         name: ObjectName,
         /// Configuration parameters (`TYPE`, `ENABLED`, provider keys, …).
         params: KeyValueOptions,
+        /// Optional `QUEUES = ((NAME=…, …), …)` list of a `MULTI_QUEUE`
+        /// integration, each entry a named queue's key-value bag.
+        queues: Option<Vec<KeyValueOptions>>,
     },
     /// ```sql
     /// ALTER NOTIFICATION INTEGRATION [IF EXISTS] <name> { SET ... | UNSET ... }
@@ -8047,6 +8050,8 @@ pub enum Statement {
         if_exists: bool,
         /// The `SET` options; empty for the `UNSET` form.
         set_options: KeyValueOptions,
+        /// Structured `QUEUES` list supplied to `SET`.
+        queues: Option<Vec<KeyValueOptions>>,
         /// The property names of the `UNSET` form; empty for the `SET` form.
         unset_options: Vec<Ident>,
     },
@@ -8897,6 +8902,23 @@ impl fmt::Display for RaisErrorOption {
             RaisErrorOption::SetError => write!(f, "SETERROR"),
         }
     }
+}
+
+fn display_notification_queues(
+    f: &mut fmt::Formatter,
+    queues: Option<&[KeyValueOptions]>,
+) -> fmt::Result {
+    if let Some(queues) = queues {
+        write!(f, " QUEUES=(")?;
+        for (index, queue) in queues.iter().enumerate() {
+            if index > 0 {
+                write!(f, ", ")?;
+            }
+            write!(f, "({queue})")?;
+        }
+        write!(f, ")")?;
+    }
+    Ok(())
 }
 
 impl fmt::Display for Statement {
@@ -12715,6 +12737,7 @@ impl fmt::Display for Statement {
                 if_not_exists,
                 name,
                 params,
+                queues,
             } => {
                 write!(
                     f,
@@ -12725,12 +12748,13 @@ impl fmt::Display for Statement {
                 if !params.options.is_empty() {
                     write!(f, " {params}")?;
                 }
-                Ok(())
+                display_notification_queues(f, queues.as_deref())
             }
             Statement::AlterNotificationIntegration {
                 name,
                 if_exists,
                 set_options,
+                queues,
                 unset_options,
             } => {
                 write!(
@@ -12743,6 +12767,7 @@ impl fmt::Display for Statement {
                     if !set_options.options.is_empty() {
                         write!(f, " {set_options}")?;
                     }
+                    display_notification_queues(f, queues.as_deref())?;
                 } else {
                     write!(f, " UNSET {}", display_comma_separated(unset_options))?;
                 }
