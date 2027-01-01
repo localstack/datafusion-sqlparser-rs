@@ -267,7 +267,8 @@ impl SnowflakeDialect {
         // ALTER TASK GRAPH [ IF EXISTS ] <name>
         //     { SET <property> = <value> [, ...] | UNSET <property> [, ...]
         //     | SET TASK_DEFAULTS ( ... ) | UNSET TASK_DEFAULTS ( ... )
-        //     | MODIFY WHEN <condition> | REMOVE WHEN }.
+        //     | MODIFY WHEN <condition> | REMOVE WHEN
+        //     | COMMIT | REVERT | RESUME | SUSPEND }.
         // Only the complete graph form wins over a classic task whose name
         // starts with GRAPH; every other shape falls through to classic
         // ALTER TASK, which resolves the name GRAPH as a task. An incomplete
@@ -322,9 +323,13 @@ impl SnowflakeDialect {
                 AlterTaskGraphOperation::Commit
             } else if parser.parse_keyword(Keyword::REVERT) {
                 AlterTaskGraphOperation::Revert
+            } else if parser.parse_keyword(Keyword::RESUME) {
+                AlterTaskGraphOperation::Resume
+            } else if parser.parse_keyword(Keyword::SUSPEND) {
+                AlterTaskGraphOperation::Suspend
             } else {
                 return parser.expected(
-                    "SET, UNSET, MODIFY, REMOVE, COMMIT, or REVERT after ALTER TASK GRAPH",
+                    "SET, UNSET, MODIFY, REMOVE, COMMIT, REVERT, RESUME, or SUSPEND after ALTER TASK GRAPH",
                     parser.peek_token(),
                 );
             };
