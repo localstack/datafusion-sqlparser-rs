@@ -30367,6 +30367,19 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Parse the `((NAME=…, …), …)` queue list of a `MULTI_QUEUE`
+    /// notification integration: a parenthesised, comma-separated list of
+    /// parenthesised key-value bags.
+    pub(crate) fn parse_notification_queue_list(
+        &mut self,
+    ) -> Result<Vec<KeyValueOptions>, ParserError> {
+        self.expect_token(&Token::LParen)?;
+        let queues =
+            self.parse_comma_separated(|parser| parser.parse_key_value_options(true, &[], false))?;
+        self.expect_token(&Token::RParen)?;
+        Ok(queues)
+    }
+
     pub(crate) fn parse_create_stage_file_format_options(
         &mut self,
     ) -> Result<KeyValueOptions, ParserError> {

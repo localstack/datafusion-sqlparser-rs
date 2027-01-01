@@ -1010,6 +1010,7 @@ define_keywords!(
     QUARTER,
     QUERIES,
     QUERY,
+    QUEUES,
     QUOTE,
     RAISE,
     RAISERROR,
