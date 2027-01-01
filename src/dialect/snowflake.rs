@@ -2660,9 +2660,13 @@ impl Dialect for SnowflakeDialect {
                 if parenthesised {
                     parser.expect_token(&Token::RParen)?;
                 }
-                let generation_expr_mode = parser
-                    .parse_keyword(Keyword::VIRTUAL)
-                    .then_some(crate::ast::GeneratedExpressionMode::Virtual);
+                let generation_expr_mode = if parser.parse_keyword(Keyword::VIRTUAL) {
+                    Some(crate::ast::GeneratedExpressionMode::Virtual)
+                } else if parser.parse_keyword(Keyword::MATERIALIZED) {
+                    Some(crate::ast::GeneratedExpressionMode::Materialized)
+                } else {
+                    None
+                };
                 Ok(Ok(Some(ColumnOption::Generated {
                     generated_as: GeneratedAs::Always,
                     sequence_options: None,
