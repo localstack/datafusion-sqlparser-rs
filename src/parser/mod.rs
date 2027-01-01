@@ -13373,6 +13373,13 @@ impl<'a> Parser<'a> {
                     )
                 } else if self.parse_keywords(&[Keyword::VIRTUAL]) {
                     (GeneratedAs::Always, Some(GeneratedExpressionMode::Virtual))
+                } else if dialect_of!(self is SnowflakeDialect)
+                    && self.parse_keyword(Keyword::MATERIALIZED)
+                {
+                    (
+                        GeneratedAs::Always,
+                        Some(GeneratedExpressionMode::Materialized),
+                    )
                 } else {
                     (GeneratedAs::Always, None)
                 };

@@ -4537,6 +4537,7 @@ impl fmt::Display for ColumnOption {
                         None => "",
                         Some(GeneratedExpressionMode::Virtual) => " VIRTUAL",
                         Some(GeneratedExpressionMode::Stored) => " STORED",
+                        Some(GeneratedExpressionMode::Materialized) => " MATERIALIZED",
                     };
                     if *generated_keyword {
                         write!(f, "GENERATED ALWAYS AS ({expr}){modifier}")?;
@@ -4620,6 +4621,9 @@ pub enum GeneratedExpressionMode {
     Virtual,
     /// `STORED` generated expression
     Stored,
+    /// Snowflake `MATERIALIZED` generated expression, which stores results for
+    /// rows written after the column is declared without backfilling.
+    Materialized,
 }
 
 #[must_use]

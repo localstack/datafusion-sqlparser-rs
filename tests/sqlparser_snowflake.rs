@@ -2428,6 +2428,72 @@ fn test_alter_table_add_multiple_columns() {
         }
         _ => unreachable!(),
     }
+
+    // MATERIALIZED is a distinct generated-column mode for both documented
+    // spellings, with or without the COLUMN keyword, while the ordinary
+    // virtual and unmodified spellings keep their modes.
+    let generated_mode = |sql: &str| match alter_table_op(snowflake().verified_stmt(sql)) {
+        AlterTableOperation::AddColumn { column_def, .. } => {
+            let mut modes = column_def
+                .options
+                .iter()
+                .filter_map(|option| match &option.option {
+                    ColumnOption::Generated {
+                        generation_expr_mode, ..
+                    } => Some(*generation_expr_mode),
+                    _ => None,
+                });
+            let mode = modes.next().expect("generated column option");
+            assert!(modes.next().is_none());
+            mode
+        }
+        _ => unreachable!(),
+    };
+    assert_eq!(
+        generated_mode("ALTER TABLE tab ADD COLUMN a INT AS (1 + 1)"),
+        None
+    );
+    assert_eq!(
+        generated_mode("ALTER TABLE tab ADD COLUMN a INT AS (1 + 1) VIRTUAL"),
+        Some(GeneratedExpressionMode::Virtual)
+    );
+    assert_eq!(
+        generated_mode("ALTER TABLE tab ADD COLUMN a INT AS (1 + 1) MATERIALIZED"),
+        Some(GeneratedExpressionMode::Materialized)
+    );
+    assert_eq!(
+        generated_mode("ALTER TABLE tab ADD a INT AS (1 + 1) MATERIALIZED"),
+        Some(GeneratedExpressionMode::Materialized)
+    );
+    assert_eq!(
+        generated_mode(
+            "ALTER TABLE tab ADD COLUMN a INT GENERATED ALWAYS AS (1 + 1) MATERIALIZED"
+        ),
+        Some(GeneratedExpressionMode::Materialized)
+    );
+    assert_eq!(
+        generated_mode("ALTER TABLE tab ADD a INT GENERATED ALWAYS AS (1 + 1) MATERIALIZED"),
+        Some(GeneratedExpressionMode::Materialized)
+    );
+
+    // The bare-expression spelling is accepted and canonicalises with parens.
+    match alter_table_op(snowflake().one_statement_parses_to(
+        "ALTER TABLE tab ADD COLUMN a INT AS LENGTH(b) MATERIALIZED",
+        "ALTER TABLE tab ADD COLUMN a INT AS (LENGTH(b)) MATERIALIZED",
+    )) {
+        AlterTableOperation::AddColumn { column_def, .. } => {
+            assert_eq!(
+                column_def.options.iter().find_map(|option| match &option.option {
+                    ColumnOption::Generated {
+                        generation_expr_mode, ..
+                    } => Some(*generation_expr_mode),
+                    _ => None,
+                }),
+                Some(Some(GeneratedExpressionMode::Materialized))
+            );
+        }
+        _ => unreachable!(),
+    }
 }
 
 #[test]
