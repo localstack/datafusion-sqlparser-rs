@@ -57,7 +57,8 @@ use crate::ast::{
     SemanticViewDistinctRange, SemanticViewExecuteAs, SemanticViewExpr,
     SemanticViewImmutableWhere, SemanticViewImport, SemanticViewImportAiAction,
     SemanticViewImportSelector, SemanticViewNonAdditiveDimension,
-    SemanticViewRelationship, SemanticViewTable, SemanticViewTableSource, SetExpr, ShowKeysKind, ShowObjects,
+    SemanticViewRelationship, SemanticViewTable, SemanticViewTableSource, SemanticViewVariable,
+    SetExpr, ShowKeysKind, ShowObjects,
     ShowPolicyEntity, ShowSemanticElementKind, ShowSemanticLimitSyntax,
     ShowStatementFilter, ShowStatementFilterPosition, ShowStatementOptions,
     SqlOption, Statement, StorageLifecyclePolicy, StorageSerializationPolicy, TableObject, Tag,
@@ -9092,6 +9093,25 @@ fn parse_semantic_view_table(parser: &mut Parser) -> Result<SemanticViewTable, P
     })
 }
 
+/// Parse one declaration in the `VARIABLES ( ... )` clause:
+/// `<name> <data_type> [ DEFAULT <expr> ]`.
+fn parse_semantic_view_variable(
+    parser: &mut Parser,
+) -> Result<SemanticViewVariable, ParserError> {
+    let name = parser.parse_identifier()?;
+    let data_type = parser.parse_data_type()?;
+    let default_value = if parser.parse_keyword(Keyword::DEFAULT) {
+        Some(parser.parse_expr()?)
+    } else {
+        None
+    };
+    Ok(SemanticViewVariable {
+        name,
+        data_type,
+        default_value,
+    })
+}
+
 /// Parse a relationship element in the `RELATIONSHIPS ( ... )` clause:
 /// `[ <identifier> AS ] <table> ( <col> [ , ... ] ) REFERENCES <ref_table> [ ( <col> [ , ... ] ) ]`.
 fn parse_semantic_view_relationship(
@@ -9298,6 +9318,10 @@ fn parse_create_semantic_view(
         } else if parser.parse_keyword(Keyword::RELATIONSHIPS) {
             clauses.push(SemanticViewClause::Relationships(
                 parse_semantic_view_paren_list(parser, parse_semantic_view_relationship)?,
+            ));
+        } else if parser.parse_keyword(Keyword::VARIABLES) {
+            clauses.push(SemanticViewClause::Variables(
+                parse_semantic_view_paren_list(parser, parse_semantic_view_variable)?,
             ));
         } else if parser.parse_keyword(Keyword::FACTS) {
             clauses.push(SemanticViewClause::Facts(parse_semantic_view_paren_list(

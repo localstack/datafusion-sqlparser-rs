@@ -11468,6 +11468,7 @@ fn parse_create_semantic_view_preserves_clause_order() {
             SemanticViewClause::Imports(_) => "IMPORTS",
             SemanticViewClause::Tables(_) => "TABLES",
             SemanticViewClause::Relationships(_) => "RELATIONSHIPS",
+            SemanticViewClause::Variables(_) => "VARIABLES",
             SemanticViewClause::Facts(_) => "FACTS",
             SemanticViewClause::Dimensions(_) => "DIMENSIONS",
             SemanticViewClause::Metrics(_) => "METRICS",
