@@ -721,6 +721,7 @@ impl SnowflakeDialect {
         }
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::INGRESS, Keyword::POLICY]) {
             return Some((|| {
+                let if_exists = parser.parse_keywords(&[Keyword::IF, Keyword::EXISTS]);
                 let name = parser.parse_object_name(false)?;
                 let operation = if parser.parse_keyword(Keyword::UNSET) {
                     AlterIngressPolicyOperation::Unset(
@@ -742,7 +743,11 @@ impl SnowflakeDialect {
                     }
                     AlterIngressPolicyOperation::Set { options, definition }
                 };
-                Ok(Statement::AlterIngressPolicy { name, operation })
+                Ok(Statement::AlterIngressPolicy {
+                    if_exists,
+                    name,
+                    operation,
+                })
             })());
         }
         if parser.parse_keywords(&[Keyword::ALTER, Keyword::PACKAGES, Keyword::POLICY]) {

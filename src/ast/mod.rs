@@ -6986,8 +6986,10 @@ pub enum Statement {
         /// Attachment target.
         on_entity: Option<ShowFeaturePolicyEntity>,
     },
-    /// ALTER INGRESS POLICY <name> <operation>
+    /// ALTER INGRESS POLICY [IF EXISTS] <name> <operation>
     AlterIngressPolicy {
+        /// Succeed if the policy is absent.
+        if_exists: bool,
         /// Policy name.
         name: ObjectName,
         /// Property mutation.
@@ -11803,8 +11805,16 @@ impl fmt::Display for Statement {
                 if let Some(entity) = on_entity { write!(f, " ON {entity}")?; }
                 Ok(())
             }
-            Statement::AlterIngressPolicy { name, operation } => {
-                write!(f, "ALTER INGRESS POLICY {name}")?;
+            Statement::AlterIngressPolicy {
+                if_exists,
+                name,
+                operation,
+            } => {
+                write!(
+                    f,
+                    "ALTER INGRESS POLICY {}{name}",
+                    if *if_exists { "IF EXISTS " } else { "" }
+                )?;
                 match operation {
                     AlterIngressPolicyOperation::Set { options, definition } => {
                         if let Some(options) = options {
