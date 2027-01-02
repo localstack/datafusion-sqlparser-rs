@@ -1007,6 +1007,7 @@ define_keywords!(
     PURGE,
     PUT,
     QUALIFY,
+    QUALITY,
     QUARTER,
     QUERIES,
     QUERY,

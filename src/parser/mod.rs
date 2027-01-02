@@ -62,6 +62,8 @@ pub enum ParserError {
     ParserError(String),
     /// Unexpected tokens retained with their spans for dialect-specific diagnostics.
     UnexpectedTokens(Vec<TokenWithSpan>),
+    /// An invalid privilege name retained with its span.
+    InvalidPrivilege(TokenWithSpan),
     /// Raised when a recursion depth limit is exceeded.
     RecursionLimitExceeded,
 }
@@ -227,6 +229,7 @@ impl fmt::Display for ParserError {
         match self {
             Self::TokenizerError(message) | Self::ParserError(message) => f.write_str(message),
             Self::UnexpectedTokens(tokens) => write!(f, "unexpected {}", display_comma_separated(tokens)),
+            Self::InvalidPrivilege(token) => write!(f, "invalid privilege {token}"),
             Self::RecursionLimitExceeded => f.write_str("recursion limit exceeded"),
         }
     }
@@ -26024,6 +26027,19 @@ impl<'a> Parser<'a> {
                 name: self.parse_object_name(false)?,
             });
         }
+        // Snowflake reports DATA QUALITY at QUALITY, but DATA at the end of
+        // a privilege entry is an invalid privilege, not a grantable action.
+        if self.dialect.is::<SnowflakeDialect>() && self.peek_keyword(Keyword::DATA) {
+            match &self.peek_nth_token_ref(1).token {
+                Token::Comma | Token::Word(Word { keyword: Keyword::ON, .. }) => {
+                    return Err(ParserError::InvalidPrivilege(self.peek_token()));
+                }
+                Token::Word(Word { keyword: Keyword::QUALITY, .. }) => {
+                    return Err(ParserError::UnexpectedTokens(vec![self.peek_nth_token(1)]));
+                }
+                _ => {}
+            }
+        }
 
         // Multi-word privileges
         if self.parse_keywords(&[Keyword::IMPORTED, Keyword::PRIVILEGES]) {
@@ -26401,6 +26417,8 @@ impl<'a> Parser<'a> {
     fn parse_action_manage_type(&mut self) -> Result<ActionManageType, ParserError> {
         if self.parse_keywords(&[Keyword::ACCOUNT, Keyword::SUPPORT, Keyword::CASES]) {
             Ok(ActionManageType::AccountSupportCases)
+        } else if self.parse_keywords(&[Keyword::DATA, Keyword::QUALITY]) {
+            Ok(ActionManageType::DataQuality)
         } else if self.parse_keywords(&[Keyword::EVENT, Keyword::SHARING]) {
             Ok(ActionManageType::EventSharing)
         } else if self.parse_keywords(&[Keyword::LISTING, Keyword::AUTO, Keyword::FULFILLMENT]) {
