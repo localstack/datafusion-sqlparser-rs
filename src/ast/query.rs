@@ -1803,6 +1803,11 @@ pub enum TableFactor {
         clauses: Vec<SemanticViewQueryClause>,
         /// WHERE clause for filtering
         where_clause: Option<Expr>,
+        /// The trailing `VARIABLES` assignments, each `name = value` or
+        /// `name => value`.
+        variables: Vec<SemanticViewVariableAssignment>,
+        /// Whether to annotate the lowered SQL with the authored source locations.
+        render_source_locations: bool,
         /// The alias for the table
         alias: Option<TableAlias>,
     },
@@ -1835,6 +1840,46 @@ impl fmt::Display for SemanticViewQueryClause {
             SemanticViewQueryClause::Facts(items) => {
                 write!(f, "FACTS {}", display_comma_separated(items))
             }
+        }
+    }
+}
+
+/// One `VARIABLES` assignment of a [`TableFactor::SemanticView`] query
+/// construct: `name = value` or `name => value`.
+#[derive(Debug, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub struct SemanticViewVariableAssignment {
+    /// The declared variable being assigned.
+    pub name: Ident,
+    /// The assignment operator as written.
+    pub operator: SemanticViewVariableOperator,
+    /// The assigned value.
+    pub value: Expr,
+}
+
+impl fmt::Display for SemanticViewVariableAssignment {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{} {} {}", self.name, self.operator, self.value)
+    }
+}
+
+/// The operator of a [`SemanticViewVariableAssignment`].
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Eq, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "visitor", derive(Visit, VisitMut))]
+pub enum SemanticViewVariableOperator {
+    /// `=`
+    Equals,
+    /// `=>`
+    Arrow,
+}
+
+impl fmt::Display for SemanticViewVariableOperator {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            SemanticViewVariableOperator::Equals => f.write_str("="),
+            SemanticViewVariableOperator::Arrow => f.write_str("=>"),
         }
     }
 }
@@ -2762,9 +2807,21 @@ impl fmt::Display for TableFactor {
                 name,
                 clauses,
                 where_clause,
+                variables,
+                render_source_locations,
                 alias,
             } => {
-                write!(f, "SEMANTIC_VIEW({name}")?;
+                write!(f, "SEMANTIC_VIEW(")?;
+                if *render_source_locations {
+                    let start = name.span().start;
+                    write!(f, "/*sv-pos:{},{}", start.line, start.column)?;
+                    for assignment in variables {
+                        let start = assignment.name.span.start;
+                        write!(f, ";{},{}", start.line, start.column)?;
+                    }
+                    write!(f, "*/")?;
+                }
+                write!(f, "{name}")?;
 
                 for clause in clauses {
                     write!(f, " {clause}")?;
@@ -2772,6 +2829,10 @@ impl fmt::Display for TableFactor {
 
                 if let Some(where_clause) = where_clause {
                     write!(f, " WHERE {where_clause}")?;
+                }
+
+                if !variables.is_empty() {
+                    write!(f, " VARIABLES {}", display_comma_separated(variables))?;
                 }
 
                 write!(f, ")")?;

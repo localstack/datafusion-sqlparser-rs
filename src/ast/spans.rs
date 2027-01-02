@@ -2830,7 +2830,9 @@ impl Spanned for TableFactor {
                 name,
                 clauses,
                 where_clause,
+                variables,
                 alias,
+                ..
             } => union_spans(
                 name.0
                     .iter()
@@ -2842,6 +2844,9 @@ impl Spanned for TableFactor {
                             | SemanticViewQueryClause::Facts(items) => items,
                         };
                         items.iter().map(|e| e.expr.span())
+                    }))
+                    .chain(variables.iter().flat_map(|assignment| {
+                        [assignment.name.span, assignment.value.span()]
                     }))
                     .chain(where_clause.as_ref().map(|e| e.span()))
                     .chain(alias.as_ref().map(|a| a.span())),

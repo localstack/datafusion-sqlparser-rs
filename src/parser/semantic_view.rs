@@ -2,7 +2,10 @@
 use alloc::{format, string::ToString, vec::Vec};
 
 use crate::{
-    ast::{Expr, ExprWithAlias, SemanticViewQueryClause, TableFactor},
+    ast::{
+        Expr, ExprWithAlias, SemanticViewQueryClause, SemanticViewVariableAssignment,
+        SemanticViewVariableOperator, TableFactor,
+    },
     keywords::Keyword,
     tokenizer::{Token, TokenWithSpan},
 };
@@ -21,9 +24,11 @@ impl Parser<'_> {
         // Written clause order is preserved (Snowflake's output column order
         // follows it), so the clauses are kept in a single ordered vector. Each
         // of DIMENSIONS / METRICS / FACTS may still appear at most once unless
-        // the caller takes over validation.
+        // the caller takes over validation. VARIABLES, when present, comes
+        // last.
         let mut clauses: Vec<SemanticViewQueryClause> = Vec::new();
         let mut where_clause = None;
+        let mut variables = Vec::new();
         let seen = |clauses: &[SemanticViewQueryClause], want: &SemanticViewQueryClause| {
             clauses
                 .iter()
@@ -71,11 +76,20 @@ impl Parser<'_> {
                     ));
                 }
                 where_clause = Some(self.parse_expr()?);
+            } else if self.peek_keyword(Keyword::VARIABLES) {
+                if clauses.is_empty() {
+                    return Err(ParserError::UnexpectedTokens(vec![self.next_token()]));
+                }
+                self.expect_keyword(Keyword::VARIABLES)?;
+                variables = self.parse_semantic_view_variable_assignments()?;
+                if self.peek_token_ref().token != Token::RParen {
+                    return Err(self.semantic_view_tail_error(false));
+                }
             } else {
                 let tok = self.peek_token_ref();
                 parser_err!(
                     format!(
-                        "Expected one of DIMENSIONS, METRICS, FACTS or WHERE, got {}",
+                        "Expected one of DIMENSIONS, METRICS, FACTS, WHERE or VARIABLES, got {}",
                         tok.token
                     ),
                     tok.span.start
@@ -91,7 +105,56 @@ impl Parser<'_> {
             name,
             clauses,
             where_clause,
+            variables,
+            render_source_locations: false,
             alias,
+        })
+    }
+
+    fn semantic_view_tail_error(&mut self, recover_projection: bool) -> ParserError {
+        let mut unexpected = vec![self.next_token()];
+        let recovered = if recover_projection && self.parse_keyword(Keyword::WHERE) {
+            self.parse_expr().is_ok()
+        } else {
+            self.peek_token_ref().token != Token::RParen
+                && self.parse_expr().is_ok()
+                && (!recover_projection
+                    || !self.parse_keyword(Keyword::WHERE)
+                    || self.parse_expr().is_ok())
+        };
+        if recovered && self.peek_token_ref().token == Token::RParen {
+            unexpected.push(self.next_token());
+        }
+        ParserError::UnexpectedTokens(unexpected)
+    }
+
+    fn parse_semantic_view_variable_assignments(
+        &mut self,
+    ) -> Result<Vec<SemanticViewVariableAssignment>, ParserError> {
+        self.parse_comma_separated(|parser| {
+            let [next, following] = parser.peek_tokens_ref();
+            if next.token == Token::RParen
+                || (parser.peek_keyword(Keyword::WHERE)
+                    && !matches!(following.token, Token::Eq | Token::RArrow))
+            {
+                return Err(ParserError::UnexpectedTokens(vec![parser.next_token()]));
+            }
+            if next.token == Token::Comma {
+                return Err(parser.semantic_view_tail_error(true));
+            }
+            let name = parser.parse_identifier()?;
+            let operator = match parser.peek_token_ref().token {
+                Token::Eq => SemanticViewVariableOperator::Equals,
+                Token::RArrow => SemanticViewVariableOperator::Arrow,
+                _ => return Err(parser.semantic_view_tail_error(true)),
+            };
+            parser.next_token();
+            let value = parser.parse_expr()?;
+            Ok(SemanticViewVariableAssignment {
+                name,
+                operator,
+                value,
+            })
         })
     }
 
@@ -145,7 +208,11 @@ impl Parser<'_> {
     fn is_semantic_view_clause(keyword: Keyword) -> bool {
         matches!(
             keyword,
-            Keyword::METRICS | Keyword::FACTS | Keyword::DIMENSIONS | Keyword::WHERE
+            Keyword::METRICS
+                | Keyword::FACTS
+                | Keyword::DIMENSIONS
+                | Keyword::WHERE
+                | Keyword::VARIABLES
         )
     }
 }
