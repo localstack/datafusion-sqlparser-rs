@@ -14325,6 +14325,8 @@ impl fmt::Display for ActionExecuteObjectType {
 pub enum ActionManageType {
     /// Account support cases management.
     AccountSupportCases,
+    /// Data quality management.
+    DataQuality,
     /// Event sharing management.
     EventSharing,
     /// Grants management.
@@ -14345,6 +14347,7 @@ impl fmt::Display for ActionManageType {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             ActionManageType::AccountSupportCases => write!(f, "ACCOUNT SUPPORT CASES"),
+            ActionManageType::DataQuality => write!(f, "DATA QUALITY"),
             ActionManageType::EventSharing => write!(f, "EVENT SHARING"),
             ActionManageType::Grants => write!(f, "GRANTS"),
             ActionManageType::ListingAutoFulfillment => write!(f, "LISTING AUTO FULFILLMENT"),
