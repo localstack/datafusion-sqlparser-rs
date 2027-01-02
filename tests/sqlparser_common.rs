@@ -21301,6 +21301,14 @@ fn test_parse_semantic_view_table_factor() {
             "SELECT * FROM SEMANTIC_VIEW(model WHERE x > 0 DIMENSIONS dim1)",
             Some("SELECT * FROM SEMANTIC_VIEW(model DIMENSIONS dim1 WHERE x > 0)"),
         ),
+        (
+            "SELECT * FROM SEMANTIC_VIEW(model METRICS met1 WHERE x > 0 VARIABLES a => 1, b = 2)",
+            None,
+        ),
+        (
+            "SELECT * FROM SEMANTIC_VIEW(model METRICS met1 VARIABLES a => 1, b = 2 + 3, c = NULL)",
+            None,
+        ),
     ];
 
     for (input_sql, expected_sql) in valid_sqls {
@@ -21317,7 +21325,7 @@ fn test_parse_semantic_view_table_factor() {
     for (sql, err) in [
         (
             "SELECT * FROM SEMANTIC_VIEW(model DIMENSIONS dim1 INVALID inv1)",
-            "Expected one of DIMENSIONS, METRICS, FACTS or WHERE, got INVALID",
+            "Expected one of DIMENSIONS, METRICS, FACTS, WHERE or VARIABLES, got INVALID",
         ),
         (
             "SELECT * FROM SEMANTIC_VIEW(model DIMENSIONS dim1 DIMENSIONS dim2)",
@@ -21348,8 +21356,11 @@ fn test_parse_semantic_view_table_factor() {
                             name,
                             clauses,
                             where_clause,
+                            variables,
                             alias,
+                            ..
                         } => {
+                            assert!(variables.is_empty());
                             assert_eq!(name.to_string(), "my_model");
                             // Clauses are kept in written order: DIMENSIONS then
                             // METRICS.
@@ -21382,6 +21393,56 @@ fn test_parse_semantic_view_table_factor() {
             }
         }
         _ => panic!("Expected Query statement"),
+    }
+
+    let sql = "SELECT * FROM SEMANTIC_VIEW(my_model METRICS total VARIABLES a => 1, b = 2 + 3, c = NULL)";
+    let stmt = dialects.verified_stmt(sql);
+    let Statement::Query(q) = stmt else {
+        panic!("Expected Query statement");
+    };
+    let SetExpr::Select(select) = q.body.as_ref() else {
+        panic!("Expected SELECT statement");
+    };
+    let TableFactor::SemanticView {
+        clauses, variables, ..
+    } = &select.from[0].relation
+    else {
+        panic!("Expected SemanticView table factor");
+    };
+    assert_eq!(clauses.len(), 1);
+    assert_eq!(variables.len(), 3);
+    assert_eq!(variables[0].name.value, "a");
+    assert_eq!(
+        variables[0].operator,
+        SemanticViewVariableOperator::Arrow
+    );
+    assert_eq!(variables[0].value.to_string(), "1");
+    assert_eq!(variables[1].name.value, "b");
+    assert_eq!(
+        variables[1].operator,
+        SemanticViewVariableOperator::Equals
+    );
+    assert_eq!(variables[1].value.to_string(), "2 + 3");
+    assert_eq!(variables[2].name.value, "c");
+    assert_eq!(variables[2].value.to_string(), "NULL");
+
+    // VARIABLES must follow a projection and must be the last clause.
+    for (sql, expected) in [
+        (
+            "SELECT * FROM SEMANTIC_VIEW(my_model VARIABLES a => 1)",
+            vec!["VARIABLES"],
+        ),
+        (
+            "SELECT * FROM SEMANTIC_VIEW(my_model METRICS total VARIABLES a => 1 WHERE x > 0)",
+            vec!["WHERE", ")"],
+        ),
+    ] {
+        let err = dialects.parse_sql_statements(sql).unwrap_err();
+        let ParserError::UnexpectedTokens(tokens) = err else {
+            panic!("Expected UnexpectedTokens for {sql}, got {err:?}");
+        };
+        let tokens: Vec<_> = tokens.iter().map(|token| token.token.to_string()).collect();
+        assert_eq!(tokens, expected, "{sql}");
     }
 }
 
