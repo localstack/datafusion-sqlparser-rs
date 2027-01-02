@@ -6216,6 +6216,8 @@ pub enum Statement {
     /// ```
     /// See <https://docs.snowflake.com/en/sql-reference/sql/execute-task>
     ExecuteTask {
+        /// `true` when the target is a task graph (`EXECUTE TASK GRAPH <name>`).
+        graph: bool,
         /// Task name.
         name: ObjectName,
         /// Retry the latest failed graph run.
@@ -11054,13 +11056,18 @@ impl fmt::Display for Statement {
                 write!(f, " {name} {operation}")
             }
             Statement::ExecuteTask {
+                graph,
                 name,
                 retry_last,
                 retry_graph_run_group,
                 config,
                 await_completion,
             } => {
-                write!(f, "EXECUTE TASK {name}")?;
+                write!(
+                    f,
+                    "EXECUTE TASK {}{name}",
+                    if *graph { "GRAPH " } else { "" }
+                )?;
                 if *retry_last {
                     write!(f, " RETRY LAST")?;
                 } else if let Some(group_id) = retry_graph_run_group {

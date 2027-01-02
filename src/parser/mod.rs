@@ -28605,6 +28605,28 @@ impl<'a> Parser<'a> {
         // and the generic `EXECUTE <procedure>` paths so the bare identifier
         // path can't accidentally consume `TASK`.
         if self.parse_keyword(Keyword::TASK) {
+            // `GRAPH` is the graph keyword only when an object name follows
+            // it. A bare `EXECUTE TASK GRAPH` is the classic task named
+            // `GRAPH`, and `EXECUTE TASK GRAPH.x` is a task in schema `GRAPH`
+            // (real-Snowflake grammar).
+            let classic_modifier = (self.peek_nth_keyword(1, Keyword::AWAIT)
+                && matches!(
+                    self.peek_nth_token_ref(2).token,
+                    Token::EOF | Token::SemiColon
+                ))
+                || (self.peek_nth_keyword(1, Keyword::USING)
+                    && self.peek_nth_keyword(2, Keyword::CONFIG))
+                || (self.peek_nth_keyword(1, Keyword::RETRY)
+                    && (self.peek_nth_keyword(2, Keyword::LAST)
+                        || (self.peek_nth_keyword(2, Keyword::GRAPH)
+                            && self.peek_nth_keyword(3, Keyword::RUN)
+                            && self.peek_nth_keyword(4, Keyword::GROUP))));
+            let graph = self.peek_keyword(Keyword::GRAPH)
+                && matches!(&self.peek_nth_token_ref(1).token, Token::Word(_))
+                && !classic_modifier;
+            if graph {
+                self.next_token();
+            }
             let name = self.parse_object_name(false)?;
             let mut retry_last = false;
             let mut retry_graph_run_group = None;
@@ -28631,6 +28653,7 @@ impl<'a> Parser<'a> {
                 });
             }
             return Ok(Statement::ExecuteTask {
+                graph,
                 name,
                 retry_last,
                 retry_graph_run_group,
