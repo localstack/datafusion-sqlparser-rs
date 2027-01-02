@@ -8718,12 +8718,14 @@ fn test_execute_task() {
     let sql = "EXECUTE TASK foo";
     match snowflake().verified_stmt(sql) {
         Statement::ExecuteTask {
+            graph,
             name,
             retry_last,
             retry_graph_run_group,
             config,
             await_completion,
         } => {
+            assert!(!graph);
             assert_eq!("foo", name.to_string());
             assert!(!retry_last);
             assert_eq!(retry_graph_run_group, None);
@@ -8731,6 +8733,67 @@ fn test_execute_task() {
             assert!(!await_completion);
         }
         _ => unreachable!(),
+    }
+
+    match snowflake().verified_stmt("EXECUTE TASK GRAPH foo") {
+        Statement::ExecuteTask { graph, name, .. } => {
+            assert!(graph);
+            assert_eq!("foo", name.to_string());
+        }
+        _ => unreachable!(),
+    }
+
+    // `GRAPH` is the task name when no name follows it, and a schema
+    // qualifier when it is dotted onto the next identifier.
+    for sql in ["EXECUTE TASK GRAPH", "EXECUTE TASK GRAPH.x"] {
+        match snowflake().verified_stmt(sql) {
+            Statement::ExecuteTask { graph, .. } => assert!(!graph),
+            _ => unreachable!(),
+        }
+    }
+
+    for (modifier, expected) in [
+        ("AWAIT", (true, false, None, None)),
+        ("USING CONFIG = '{}'", (false, false, None, Some("{}"))),
+        ("RETRY LAST", (false, true, None, None)),
+        (
+            "RETRY GRAPH RUN GROUP 'group'",
+            (false, false, Some("group"), None),
+        ),
+    ] {
+        match snowflake().verified_stmt(&format!("EXECUTE TASK GRAPH {modifier}")) {
+            Statement::ExecuteTask {
+                graph,
+                name,
+                await_completion,
+                retry_last,
+                retry_graph_run_group,
+                config,
+            } => {
+                assert!(!graph);
+                assert_eq!(name.to_string(), "GRAPH");
+                assert_eq!(
+                    (
+                        await_completion,
+                        retry_last,
+                        retry_graph_run_group.as_deref(),
+                        config.as_deref()
+                    ),
+                    expected
+                );
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    for graph_name in ["\"AWAIT\"", "AWAIT.g", "USING", "RETRY"] {
+        match snowflake().verified_stmt(&format!("EXECUTE TASK GRAPH {graph_name}")) {
+            Statement::ExecuteTask { graph, name, .. } => {
+                assert!(graph);
+                assert_eq!(name.to_string(), graph_name);
+            }
+            _ => unreachable!(),
+        }
     }
 }
 
